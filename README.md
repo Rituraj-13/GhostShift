@@ -119,3 +119,5 @@ Only these trusted local releases are supported. Workers retain normal OS access
 Tirion built the original CLI, benchmark, workflow, agent roles, provider bridge and associated tests. Codex contributed planning, TypeScript fixes, the sample queue, orchestration, endurance and recovery checks, reports, additional tests and documentation. See the [project history](docs/wiki/index.md) for the milestones.
 
 The benchmark draws on [p-map issue #75](https://github.com/sindresorhus/p-map/issues/75) and upstream fixes [#81](https://github.com/sindresorhus/p-map/pull/81) and [#91](https://github.com/sindresorhus/p-map/pull/91). See [third-party notices](THIRD_PARTY_NOTICES.md) for release links and licenses.
+
+GhostShift is available under the [MIT license](LICENSE).

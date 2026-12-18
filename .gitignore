@@ -16,6 +16,8 @@ coverage/
 /.ghostshift-test-*/
 /.omega/
 /.tirion/
+/.scannerwork/
+/.sonar/
 /.codex/
 *.log
 *.heapsnapshot
