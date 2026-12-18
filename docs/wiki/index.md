@@ -1,0 +1,17 @@
+# GhostShift decision history
+
+## 2026-12-18 · Local calibration milestone
+
+`GhostShift@3149a7ccb2a1` passed all 24 tests in a clean copy. The [benchmark](calibration.md) reproduced all 16 expected cases. An independent [recovery check](verification.md) restored five completed trials and ran the remaining 27. See the [quickstart](../../README.md#quickstart) to reproduce the calibration.
+
+## Project decisions
+
+- [Development scope](development.md) — On 2026-12-18 the owner chose the wiki location and limited provider access to this project.
+- [Calibration](calibration.md) — The 2026-12-18 review separated the preliminary p-map data from the two-trial acceptance test.
+- [Repair and verification](verification.md) — The 2026-12-18 plan specified independent tests, recovery and the limits of a long comparison.
+
+## Night Shift
+
+- [Submission and timing](night-shift.md) — The 2026-12-18 rules check identified the evidence to collect and the time needed for a second attempt.
+
+Record later decisions as dated additions. Mark superseded entries and cite the repository and commit for implementation claims.

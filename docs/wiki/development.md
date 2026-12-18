@@ -1,0 +1,21 @@
+# Development scope
+
+## 2026-12-18 · Owner decisions
+
+In the GhostShift kickoff conversation the owner approved `docs/wiki/` for project history. The owner authorized Tirion’s read-only integration with an existing Codex sign-in for GhostShift development prompts and code through ChatGPT. That approval excluded metered API keys, unattended runtime spending and publication. Keep credentials and private transcripts outside the repository.
+
+## 2026-12-18 · First milestone
+
+The kickoff review selected [A01 calibration](calibration.md) first. The brief called for Tirion to build a local Node.js 24 CLI in strict TypeScript with prerequisite checks, a reproducible benchmark and tests against four pinned releases. Codex assisted with planning, setup and review. The [event rules](night-shift.md) required disclosure of additional AI tools.
+
+The plan limited this step to known controls. For any external target the PRD required network isolation, bounded resources and a worker without service credentials. The [Node 24.15.0 permissions guide](https://nodejs.org/download/release/v24.15.0/docs/api/permissions.html) warned that runtime permissions alone could not contain untrusted code.
+
+Sources reviewed on 2026-12-18 included the owner’s kickoff decisions, `ghostshift-review.md` and the 2026-12-17 `GhostShift-PRD.md` (SCP-01–03, SAFE-02–04, A01). See also [repair boundaries](verification.md) and the [index](index.md).
+
+## 2026-12-18 · Implementation and checks
+
+Tirion wrote the CLI, Omega workflow and tests in `GhostShift@3149a7ccb2a1`. The initial benchmark and workflow builds succeeded. Two early follow-ups stopped before completion. A later Tirion run finished the integration. Codex supported planning, setup, review, independent verification and documentation.
+
+Early checks found that malformed worker fields could pass validation, missing controls could discard other results and the compiled CLI could look in the wrong directory. The [regression tests](../../tests/qa.test.ts) cover these cases. A clean installation also exposed a test that assumed a checkpoint directory already existed. After the test was corrected, `npm run check` built the project and passed **24 of 24 tests** with none skipped in a fresh copy on Node.js 24.15.0.
+
+The [controller](../../src/cli.ts) passes only `LANG` and `TZ` to each worker. It limits V8 old space, combined output and elapsed time. Workers retain OS access, so the [quickstart](../../README.md#quickstart) covers only the four trusted controls.
