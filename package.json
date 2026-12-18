@@ -1,0 +1,28 @@
+{
+  "name": "ghostshift",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "ghostshift": "node src/cli.ts",
+    "check": "npm run build && node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.5.0",
+    "@future-agi/omega-memory": "1.5.0",
+    "@future-agi/omega-sdk": "1.5.0",
+    "pmap-702": "npm:p-map@7.0.2",
+    "pmap-703": "npm:p-map@7.0.3",
+    "pmap-705": "npm:p-map@7.0.5",
+    "pmap-706": "npm:p-map@7.0.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
+  }
+}
