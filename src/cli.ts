@@ -75,13 +75,17 @@ export async function main(args: string[]): Promise<number> {
   const started = performance.now();
   const [command, ...options] = args;
   const json = options.includes('--json');
+  if (command === 'shift') {
+    const { shiftMain } = await import('./maintenance.ts');
+    return shiftMain(options, launch);
+  }
   const runId = command === 'resume' ? options[0] : undefined;
   const flags = command === 'resume' ? options.slice(1) : options;
   if (!['doctor', 'benchmark', 'resume'].includes(command ?? '') || flags.length > 1
     || flags.some(option => option !== '--json')
     || (command === 'resume' && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(runId ?? ''))) {
-    console.error('Usage: npm run ghostshift -- <doctor|benchmark> [--json] | resume <run-id> [--json]');
-    console.log(json ? JSON.stringify({ error: 'invalid usage', node: process.version }) : 'Invalid usage. Choose doctor, benchmark or resume <run-id>.');
+    console.error('Usage: npm run ghostshift -- <doctor|benchmark|resume <run-id>|shift --offline|shift --local --max-calls N> [--json]');
+    console.log(json ? JSON.stringify({ error: 'invalid usage', node: process.version }) : 'Invalid usage. Choose doctor, benchmark, resume <run-id> or shift.');
     return 2;
   }
   const health = await doctor();

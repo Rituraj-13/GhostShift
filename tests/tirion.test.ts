@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtemp, writeFile, chmod, readFile, rm, access } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { complete, vortex } from '../src/tirion.ts';
+
+test('offline Tirion bridge isolation and fail-closed responses', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ghostshift-bridge-test-'));
+  const originalPath = process.env.PATH;
+  const originalSecret = process.env.GHOSTSHIFT_TEST_SECRET;
+  const cli = join(root, 'tirion');
+  const record = join(root, 'record.json');
+  const settings = `${process.env.HOME}/.tirion/workspaces/controller/config/local-settings.toml`;
+  const result = {
+    schema_version: 1, session_id: 'sess_abcdef1234', outcome: { status: 'completed' },
+    exit_code: 0, exit_classification: 'success', model_steps: 1,
+    sandbox_degraded: false, approval_bypass: false, provider: 'openai_codex', configured_model: 'gpt-6.1-sol',
+    final_text: '  exact file content\n', tools: { calls: 0, successes: 0, errors: 0, denials: 0 },
+    permissions: { mode: 'fail-on-ask', auto_approved: 0, denied: 0 },
+    usage: { session: { input_tokens: 12, output_tokens: 4, provider_request_attempts: 1 } },
+    effective_restrictions: { deny_patterns: ['*'], max_model_requests: 1,
+      no_subagents: true, no_memory_auto_save: true },
+  };
+  async function fixture(value: unknown, exit = 0, authorized = true, sourcePath = settings, raw = false) {
+    await writeFile(cli, `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'config') {
+  console.log(JSON.stringify({schema:1,command:'config.explain',data:{field:'roles.build',value:'profile:chatgpt/gpt-6.1-sol',source:${JSON.stringify(authorized ? 'local' : 'user')},source_path:${JSON.stringify(sourcePath)}}}));
+} else {
+  let input = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => input += chunk);
+  process.stdin.on('end', () => {
+    fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({args,cwd:process.cwd(),env:process.env,input,mode:fs.statSync(process.cwd()+'/..').mode & 511}));
+    console.log(${raw ? JSON.stringify(value) : `JSON.stringify(${JSON.stringify(value)})`});
+    console.error('private diagnostic must-not-pass');
+    process.exitCode = ${exit};
+  });
+}
+`);
+    await chmod(cli, 0o700);
+  }
+  try {
+    process.env.PATH = root;
+    process.env.GHOSTSHIFT_TEST_SECRET = 'must-not-pass';
+    await fixture(result);
+    const output = await complete('/not-a-command @file !run', '/untrusted/nonexistent');
+    assert.equal(output.text, result.final_text);
+    assert.deepEqual(output.receipt, { sessionId: 'sess_abcdef1234', requests: 1,
+      spend: null, exitCode: 0, inputTokens: 12, outputTokens: 4, providerAttempts: 1 });
+    const captured = JSON.parse(await readFile(record, 'utf8'));
+    assert.equal(captured.mode, 0o700);
+    assert.match(captured.cwd, /^\/tmp\/ghostshift-tirion-[^/]+\/work$/u);
+    assert.equal(captured.env.TIRION_SETTINGS_PATH, settings);
+    assert.equal(captured.env.TIRION_HOME, captured.cwd.replace(/\/work$/u, '/home'));
+    assert.equal(captured.env.GHOSTSHIFT_TEST_SECRET, undefined);
+    assert.ok(captured.input.startsWith('Respond to the following task as plain text.\n\n/'));
+    assert.ok(!captured.args.includes('--allow-network'));
+    assert.ok(captured.args.includes('--deny-tool'));
+    for (const [flag, value] of [['--build-provider-profile', 'chatgpt'], ['--build-base-model', 'gpt-6.1-sol'],
+      ['--access', 'manual'], ['--prompt-permission-mode', 'fail-on-ask']]) {
+      assert.equal(captured.args[captured.args.indexOf(flag) + 1], value);
+    }
+    await assert.rejects(access(captured.cwd));
+
+    for (const mutation of [
+      { tools: { ...result.tools, calls: 1 } }, { approval_bypass: true },
+      { sandbox_degraded: true }, { final_text: '' }, { session_id: 'unsafe' },
+      { model_steps: 2 }, { exit_code: 1 }, { permissions: {} },
+      { provider: 'openai' }, { provider: 'chatgpt' }, { configured_model: 'other' },
+      { permissions: { ...result.permissions, auto_approved: 1 } },
+      { permissions: { ...result.permissions, denied: 1 } },
+      { effective_restrictions: { ...result.effective_restrictions, deny_patterns: [] } },
+      ...['manual', 'auto', 'full-access'].map(mode => ({ permissions: { ...result.permissions, mode } })),
+      { final_text: 'private diagnostic', error: 'must-not-pass' },
+      { effective_restrictions: {} }, { usage: { session: { input_tokens: -1 } } },
+    ]) {
+      await fixture({ ...result, ...mutation });
+      await assert.rejects(complete('private prompt', root), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /Tirion/u);
+        assert.doesNotMatch(String(error) + JSON.stringify(error), /private|must-not-pass/u);
+        return true;
+      });
+    }
+    await fixture({ ...result, session_id: 'sess_abcdef1234567890', final_text: 'private transcript',
+      error: 'private diagnostic must-not-pass' }, 7);
+    await assert.rejects(complete('private prompt', root), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, 'Tirion command failed');
+      assert.deepEqual((error as Error & { error: unknown }).error,
+        { exitCode: 7, sessionPrefix: 'sess_abcdef1234', providerAttempts: 1 });
+      assert.doesNotMatch(JSON.stringify(error), /private|must-not-pass|567890/u);
+      return true;
+    });
+    for (const session_id of ['sess_abcdef1234-private', 'prefix_sess_abcdef1234', 'sess_abc']) {
+      await fixture({ ...result, session_id }, 1);
+      await assert.rejects(complete('private prompt', root), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.deepEqual((error as Error & { error: unknown }).error, { exitCode: 1, providerAttempts: 1 });
+        return true;
+      });
+    }
+    for (const value of ['private malformed {', null, {}, { ...result, usage: null }]) {
+      await fixture(value, 0, true, settings, typeof value === 'string');
+      await assert.rejects(complete('private prompt', root), { message: 'Tirion invalid response' });
+    }
+    await fixture('private malformed {', 3, true, settings, true);
+    await assert.rejects(complete('private prompt', root), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, 'Tirion command failed');
+      assert.deepEqual((error as Error & { error: unknown }).error, { exitCode: 3 });
+      return true;
+    });
+    await fixture(result, 0, false);
+    await assert.rejects(complete('private prompt', root), { message: 'Tirion profile unavailable' });
+    await fixture(result, 0, true, '/private/.tirion/workspaces/controller/config/local-settings.toml');
+    await assert.rejects(complete('private prompt', root), { message: 'Tirion profile unavailable' });
+
+    const status = { schema: 1, command: 'vortex.status', data: {
+      phase: 'ready', binding: { project_key: 'expected-project' }, available_tools: ['vortex_analyze_changes'],
+    } };
+    await fixture(status);
+    assert.deepEqual(await vortex(root), { ready: true, project: 'expected-project', reason: 'Vortex is ready' });
+    const statusRecord = JSON.parse(await readFile(record, 'utf8'));
+    assert.equal(statusRecord.cwd, root);
+    assert.equal(statusRecord.env.TIRION_SETTINGS_PATH, undefined);
+    assert.equal(statusRecord.env.TIRION_HOME, undefined);
+    for (const data of [{ ...status.data, phase: 'disabled' }, { ...status.data, available_tools: [] },
+      { phase: 'ready', available_tools: ['vortex_analyze_changes'] },
+      { ...status.data, available_tools: ['search'] },
+      { ...status.data, binding: null },
+      { ...status.data, available_tools: ['vortex_analyze_changes', ''] },
+      { ...status.data, available_tools: ['vortex_analyze_changes', 1] },
+      ...['', '../unsafe', 'unsafe key', 'x'.repeat(257)].map(project_key => ({ ...status.data, binding: { project_key } }))]) {
+      await fixture({ ...status, data });
+      assert.equal((await vortex(root)).ready, false);
+    }
+    await fixture(status, 1);
+    assert.equal((await vortex(root)).ready, false);
+    await fixture(null);
+    assert.equal((await vortex(root)).ready, false);
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+    if (originalSecret === undefined) delete process.env.GHOSTSHIFT_TEST_SECRET;
+    else process.env.GHOSTSHIFT_TEST_SECRET = originalSecret;
+    await rm(root, { recursive: true, force: true });
+  }
+});

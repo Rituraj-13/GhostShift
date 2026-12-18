@@ -1,6 +1,10 @@
 # GhostShift
 
-[p-map](https://github.com/sindresorhus/p-map) can return the right answer and still leave a callback on the caller’s `AbortSignal`. GhostShift counts these listeners after work finishes. The first [Night Shift](https://www.wemakedevs.org/hackathons/nightshift) milestone (A01) calibrates the detector against four pinned releases.
+**Which dependency update actually fixes the queue?** On [p-map](https://github.com/sindresorhus/p-map) 7.0.2, a job can finish correctly while a callback remains attached to the caller’s `AbortSignal`. Two newer versions pass the usual success test but still retain listeners on jobs cancelled before they start.
+
+GhostShift gives three Omega agents a [small queue](examples/queue/queue.mjs) and four installed releases. They reproduce the problem, challenge the smaller upgrades, and check a one-line change to a disposable copy. A local morning report shows the evidence behind the decision.
+
+[View the morning report from a live run](docs/morning-brief.png) · [Calibration results](#calibration-results) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
 
 ## Quickstart
 
@@ -9,10 +13,45 @@ Use Linux, Node.js 24.x, npm, a writable local filesystem and util-linux `/usr/b
 ```sh
 npm ci --ignore-scripts
 node src/cli.ts doctor
-node src/cli.ts benchmark
+npm run demo
 ```
 
-`doctor` checks Node, pins, package metadata and entry files without loading p-map. `benchmark` starts a fresh run and prints a table. Reports include the command relative to the project root. **MATCH means the results agree with the baseline, including known defects.**
+Open the printed `runs/<shift-id>/report.html`. The offline demo runs real measurements and the Omega workflow with deterministic decisions. It makes zero model calls. It works without Tirion, credentials or downloads after installation.
+
+The original example stays pinned to 7.0.2. Inspect the before and after copies, including their npm lockfiles, in `.ghostshift/shifts/<shift-id>/<version>/`. In a copy, `node regression.mjs` emits the counts and exits 1 for retained listeners or 0 for a clean result. Preserve the originals in the checkpoint directory for resume.
+
+## Live Omega agents
+
+| Agent | Job | Evidence required |
+| --- | --- | --- |
+| Observer | Decide whether to investigate | Repeated baseline counts and caller callback controls |
+| Investigator | Explain why a smaller update fails | Queue code, the manifest, the Observer’s finding and all 16 benchmark cases |
+| Verifier | Authorize a local trial, then independently check it | Matching regression test hashes, preserved behavior, zero added listeners and any requested endurance data |
+
+Each role runs through [OmegaRuntime](src/crew.ts). The [workflow](src/maintenance.ts) validates identities, references and actions. The host alone selects a version. It requires a unique clean release across the complete benchmark, reproduces the original defect and runs the unchanged regression with the new pin. A missing measurement, failed control or agent hold keeps the shift from passing.
+
+Live mode requires an already authorized Tirion workspace. The tested setup used Tirion 0.5.0.983 with an existing ChatGPT sign-in via the Codex integration and the workspace build role `profile:chatgpt/gpt-6.1-sol`. Run `tirion config explain roles.build --json` locally from the project root to check the role. Other profiles are unsupported. Never commit settings, tokens or provider transcripts.
+
+The following command **uses your ChatGPT allowance**. It sends structured sample evidence, the small queue source and manifest, and prior handoffs to the model. Each request runs through a fresh, tool-free [Tirion session](src/tirion.ts). The live run on December 18 used four requests. The limit includes format corrections and persists on resume. The CLI accepts 1–10 requests, with at least four needed to finish.
+
+```sh
+node src/cli.ts shift --local --max-calls 6 --soak-seconds 10
+```
+
+The report directory contains `report.html`, a portable `report.md`, `decision.json`, `events.jsonl` and a separate batch log when requested. The local verdict covers the queue sample only. Production, review and publication stay blocked. A Vortex status check alone cannot clear them.
+
+### Sustained testing
+
+Add `--soak-seconds N` to a new shift to put a timed workload between the pin change and the final Verifier handoff. A single long-lived process uses p-map 7.0.6. Each second it runs 20 steady calls, a burst of seven, one mapper failure and two cancellation cases. It checks listener identities after drain and records PID, elapsed time, counts, heap and resident memory. A gap over five seconds or a change in worker identity invalidates the segment. A restart begins a fresh log.
+
+- For a short recovery rehearsal, run `npm run demo -- --soak-seconds 30`.
+- For a separately authorized six-hour live attempt, use `node src/cli.ts shift --local --max-calls 6 --soak-seconds 21600`. Keep the machine awake and preserve the complete uninterrupted logs. The long workload measures the candidate only. The three live roles work around the timed Omega step, with the final Verifier evaluating its evidence.
+
+The 10-second live check in the screenshot was a diagnostic. The [event checklist](docs/wiki/night-shift.md) tracks the separate six-hour requirement and submission work.
+
+## Benchmark only
+
+`doctor` checks Node, pins, package metadata and entry files without loading p-map. `node src/cli.ts benchmark` starts a fresh calibration and prints a table. Reports include the command relative to the project root. **MATCH means the results agree with the baseline, including known defects.**
 
 Add `--json` for one document on stdout with per-trial samples and expected classifications. The CLI also prints the run ID to stderr alongside warnings and diagnostics. With npm, use `--silent` to omit its banner.
 
@@ -24,6 +63,18 @@ npm run --silent ghostshift -- benchmark --json
 `npm run check` builds the strict TypeScript project and runs the tests. To build only, run `npm run build`. The compiled entry point `node dist/src/cli.js` accepts the same commands.
 
 ## Interrupt and resume
+
+For a shift, start the 30-second rehearsal above. Press Ctrl+C during `[6/7] endurance`. Copy the printed **shift ID**. The first resume reuses the five completed stages, keeping the same candidate and three accepted handoffs. The second restores all seven. Inspect the two separate batch logs to see where the worker changed.
+
+```sh
+shift_id='paste-the-shift-id-here'
+node src/cli.ts shift --offline --resume "$shift_id"
+node src/cli.ts shift --offline --resume "$shift_id" --json
+```
+
+For a live shift use `--local` in place of `--offline`. A completed replay uses zero additional model calls. If the process stops while a live request has no committed response, the shift blocks to prevent duplicate spending. Run the crash demo and the unattended attempt separately.
+
+### Calibration recovery
 
 Start `node src/cli.ts benchmark` directly. Wait about a second after the run ID appears, then press Ctrl+C before the table prints. Copy the lowercase ID into the first line below.
 
@@ -39,8 +90,8 @@ Keep checkpoints in the private, Git-ignored `.ghostshift/<run-id>/` directory o
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Doctor passed or calibration matched |
-| 1 | Completed calibration differed from expectations |
+| 0 | Doctor passed, calibration matched or local shift verified |
+| 1 | Completed calibration differed from expectations or a shift was blocked |
 | 2 | Invalid command, option or run ID |
 | 3 | Missing prerequisite, unavailable checkpoint or inconclusive evidence |
 
@@ -63,8 +114,8 @@ Each trial runs in a separate process. Workers compare callback identities over 
 
 Only these trusted local releases are supported. Workers retain normal OS access. Each has a 128 MiB V8 old-space limit, a 15-second deadline and a combined 256 KiB output cap. The controller enforces a 20-second timeout per worker. Total memory use can exceed the old-space limit.
 
-[Omega Core](https://github.com/future-agi/omega) 1.5.0 runs one deterministic local tool step per trial and saves checkpoints. The CLI runs locally without model credentials or downloads after setup. Model-backed agents, automated repair and a six-hour unattended run remain [planned work](docs/wiki/index.md).
+[Omega Core](https://github.com/future-agi/omega) 1.5.0 runs the calibration, agent handoffs and checkpointed maintenance stages. The sample update changes a dependency pin and its lockfile. GhostShift never edits library source, opens a pull request or deploys a change.
 
-Tirion was the primary coding tool and wrote the CLI, workflow and tests. Codex assisted with planning, setup, review, independent verification and documentation.
+Tirion built the original CLI, benchmark, workflow, agent roles, provider bridge and associated tests. Codex contributed planning, TypeScript fixes, the sample queue, orchestration, endurance and recovery checks, reports, additional tests and documentation. See the [project history](docs/wiki/index.md) for the milestones.
 
 The benchmark draws on [p-map issue #75](https://github.com/sindresorhus/p-map/issues/75) and upstream fixes [#81](https://github.com/sindresorhus/p-map/pull/81) and [#91](https://github.com/sindresorhus/p-map/pull/91). See [third-party notices](THIRD_PARTY_NOTICES.md) for release links and licenses.

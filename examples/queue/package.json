@@ -1,0 +1,12 @@
+{
+  "name": "ghostshift-queue",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node regression.mjs"
+  },
+  "dependencies": {
+    "p-map": "7.0.2"
+  }
+}

@@ -33,7 +33,7 @@ async function workloadDigest() {
   return hash.digest('hex');
 }
 
-async function privateDirectory(path: string, create: boolean) {
+export async function privateDirectory(path: string, create: boolean) {
   const root = fileURLToPath(projectPaths().root);
   const parts = relative(root, path).split(sep);
   if (parts.some(p => p === '..') || !parts[0]) throw new Error('State must be beneath project root');

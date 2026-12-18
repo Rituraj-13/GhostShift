@@ -10,6 +10,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "ghostshift": "node src/cli.ts",
+    "demo": "node src/cli.ts shift --offline",
     "check": "npm run build && node --test tests/*.test.ts"
   },
   "dependencies": {

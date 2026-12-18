@@ -1,0 +1,147 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { isAbsolute, normalize } from 'node:path';
+
+export interface Receipt { sessionId: string; requests: number; [key: string]: unknown }
+
+type ObjectValue = Record<string, unknown>;
+const object = (value: unknown): ObjectValue => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid bridge response');
+  return value as ObjectValue;
+};
+const safeCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const environment = (): NodeJS.ProcessEnv => ({
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  DO_NOT_TRACK: '1',
+  TIRION_DISABLE_UPDATE_CHECK: '1',
+});
+
+class BridgeError extends Error {}
+
+function commandFailure(raw: string, code: unknown): Error {
+  const details: { exitCode?: number; sessionPrefix?: string; providerAttempts?: number } = {};
+  if (Number.isSafeInteger(code)) details.exitCode = code as number;
+  try {
+    const result = object(JSON.parse(raw));
+    if (typeof result.session_id === 'string' && /^sess_[a-f0-9]{10,}$/u.test(result.session_id)) {
+      details.sessionPrefix = result.session_id.slice(0, 15);
+    }
+    const attempts = object(object(result.usage).session).provider_request_attempts;
+    if (safeCount(attempts)) details.providerAttempts = attempts;
+  } catch { /* Diagnostics and malformed output are never disclosed. */ }
+  return Object.assign(new BridgeError('Tirion command failed'), { error: details });
+}
+
+function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile('tirion', args, {
+      cwd, env, timeout: args[0] === '--in-process' ? 160_000 : 10_000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL',
+      encoding: 'utf8',
+    }, (error, stdout) => {
+      if (error) reject(args[0] === '--in-process'
+        ? commandFailure(stdout, error.code) : new BridgeError('Tirion command failed'));
+      else resolve(stdout);
+    });
+    child.stdin?.on('error', () => { /* A closed child is handled by its completion callback. */ });
+    child.stdin?.end(input);
+  });
+}
+
+function profilePath(raw: string): string {
+  const response = object(JSON.parse(raw));
+  const data = object(response.data);
+  const path = data.source_path;
+  if (response.schema !== 1 || response.command !== 'config.explain' ||
+      data.field !== 'roles.build' || data.value !== 'profile:chatgpt/gpt-6.1-sol' ||
+      data.source !== 'local' || typeof path !== 'string' || !isAbsolute(path) ||
+      normalize(path) !== path || /[\x00-\x20\x7f]/u.test(path) ||
+      !process.env.HOME || !isAbsolute(process.env.HOME) ||
+      !path.startsWith(`${process.env.HOME}/.tirion/workspaces/`) ||
+      !/^[^/]+\/config\/local-settings\.toml$/u.test(path.slice(`${process.env.HOME}/.tirion/workspaces/`.length))) {
+    throw new Error('Authorized Tirion profile unavailable');
+  }
+  return path;
+}
+
+function completion(raw: string): { text: string; receipt: Receipt } {
+  const result = object(JSON.parse(raw));
+  const outcome = object(result.outcome);
+  const tools = object(result.tools);
+  const permissions = object(result.permissions);
+  const restrictions = object(result.effective_restrictions);
+  const usage = object(object(result.usage).session);
+  if (result.schema_version !== 1 || outcome.status !== 'completed' ||
+      result.exit_code !== 0 || result.exit_classification !== 'success' ||
+      result.model_steps !== 1 || result.sandbox_degraded !== false || result.approval_bypass !== false ||
+      result.provider !== 'openai_codex' || result.configured_model !== 'gpt-6.1-sol' ||
+      typeof result.session_id !== 'string' || !/^sess_[a-f0-9]+$/u.test(result.session_id) ||
+      typeof result.final_text !== 'string' || !result.final_text.trim() ||
+      permissions.mode !== 'fail-on-ask' || permissions.auto_approved !== 0 || permissions.denied !== 0 ||
+      ['calls', 'successes', 'errors', 'denials'].some(key => tools[key] !== 0) ||
+      restrictions.max_model_requests !== 1 || restrictions.no_subagents !== true ||
+      restrictions.no_memory_auto_save !== true || !Array.isArray(restrictions.deny_patterns) ||
+      restrictions.deny_patterns.length !== 1 || restrictions.deny_patterns[0] !== '*' ||
+      (result.error !== undefined && result.error !== null && result.error !== '')) {
+    throw new BridgeError('Tirion unsafe completion');
+  }
+  const receipt: Receipt = { sessionId: result.session_id, requests: 1, spend: null, exitCode: 0 };
+  for (const [source, target] of [['input_tokens', 'inputTokens'], ['output_tokens', 'outputTokens'],
+    ['provider_request_attempts', 'providerAttempts']] as const) {
+    const value = usage[source];
+    if (value !== undefined && value !== null) {
+      if (!safeCount(value)) throw new BridgeError('Tirion invalid response');
+      receipt[target] = value;
+    }
+  }
+  return { text: result.final_text, receipt };
+}
+
+export async function complete(prompt: string, _cwd: string): Promise<{ text: string; receipt: Receipt }> {
+  let root: string | undefined;
+  let reason = 'Tirion profile unavailable';
+  try {
+    const settings = profilePath(await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), environment()));
+    reason = 'Tirion command failed';
+    root = await mkdtemp('/tmp/ghostshift-tirion-');
+    const work = `${root}/work`;
+    const home = `${root}/home`;
+    await mkdir(work, { mode: 0o700 });
+    await mkdir(home, { mode: 0o700 });
+    const raw = await run([
+      '--in-process', '--ephemeral', '--mode', 'ask', '--access', 'manual', '--deny-tool', '*',
+      '--no-subagents', '--no-memory-auto-save', '--shell-sandbox', 'required',
+      '--prompt-permission-mode', 'fail-on-ask', '--build-provider-profile', 'chatgpt',
+      '--build-base-model', 'gpt-6.1-sol', '--max-model-requests', '1', '--format', 'result-json',
+      '--timeout', '150', '--quiet', '--prompt', '-',
+    ], work, { ...environment(), TIRION_HOME: home, TIRION_SETTINGS_PATH: settings,
+      TMPDIR: root, TMP: root, TEMP: root }, `Respond to the following task as plain text.\n\n${prompt}`);
+    reason = 'Tirion invalid response';
+    return completion(raw);
+  } catch (error) {
+    throw error instanceof BridgeError && reason !== 'Tirion profile unavailable'
+      ? error : new BridgeError(reason);
+  } finally {
+    if (root) {
+      try { await rm(root, { recursive: true, force: true }); }
+      catch { throw new Error('Tirion isolation cleanup failed'); }
+    }
+  }
+}
+
+export async function vortex(cwd: string): Promise<{ ready: boolean; project: string | null; reason: string }> {
+  try {
+    const response = object(JSON.parse(await run(['vortex', 'status', '--json'], cwd, environment())));
+    const data = object(response.data);
+    const binding = object(data.binding);
+    if (response.schema !== 1 || response.command !== 'vortex.status' || data.phase !== 'ready' ||
+        typeof binding.project_key !== 'string' || !/^[A-Za-z0-9_.:-]{1,256}$/u.test(binding.project_key) ||
+        !Array.isArray(data.available_tools) || !data.available_tools.includes('vortex_analyze_changes') ||
+        !data.available_tools.every(tool => typeof tool === 'string' && tool.trim().length > 0)) {
+      return { ready: false, project: null, reason: 'Vortex is not ready' };
+    }
+    return { ready: true, project: binding.project_key, reason: 'Vortex is ready' };
+  } catch {
+    return { ready: false, project: null, reason: 'Vortex status unavailable' };
+  }
+}
