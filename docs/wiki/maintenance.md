@@ -1,0 +1,26 @@
+# Queue maintenance
+
+## 2026-12-18 · Narrowing the repair
+
+Following repeated interruptions to the original project, the owner requested a practical alternative for Night Shift. The local implementation in `GhostShift@f97c56db9f1e` superseded the library-editing proposal for this demo. It retained the [calibration](calibration.md), three model-backed roles and crash recovery. The host updated the dependency pin and lockfile in an isolated copy of the [queue](../../examples/queue/queue.mjs). It left the repository’s sample unchanged. No arbitrary target or model-authored program was accepted.
+
+## 2026-12-18 · Observed results
+
+The live run of `GhostShift@f97c56db9f1e` on Node 24.15.0 made four Tirion requests across three Omega roles. The Observer reproduced the cleanup failure, the Investigator challenged the smaller releases, and the Verifier authorized the pin trial and checked its result. Every accepted handoff had one provider attempt. Vortex status was unavailable. Review and publication stayed closed.
+
+| Evidence | Result on 2026-12-18 |
+| --- | --- |
+| Benchmark | 32 trials × 1,000 operations. All 16 release and scenario pairs matched. |
+| Queue regression | One added callback on each of four paths on 7.0.2, none on 7.0.6. Queue and regression source hashes matched between copies. |
+| Rejected alternatives | 7.0.3 and 7.0.5 each retained 1,000 callbacks on the pre-aborted signal in both trials. |
+| Endurance diagnostic | One candidate worker completed 300 calls in 10 batches over 10,001 ms. All drains were clean. |
+| Completed replay | All seven stages restored. The decision digest and four receipts were unchanged. |
+| Clean installation | All 45 tests passed. The compiled offline CLI also finished a three-second, 90-call run. |
+
+The [report screenshot](../morning-brief.png) showed the live result. The local decision had SHA-256 `c23e0d10d6b293e0e3d31992abe5ed39cdd09af6577bfa8cd2549d4409a76fbe`. Its companion records stayed under the ignored run directory. See the [quickstart](../../README.md#quickstart), [recovery evidence](verification.md) and [Night Shift checklist](night-shift.md).
+
+## 2026-12-18 · Limits on interpretation
+
+In `GhostShift@f97c56db9f1e` the [endurance worker](../../src/endurance-worker.ts) tested only the clean candidate. Each second it exercised 30 queue operations. The [controller](../../src/endurance.ts) checked the log for missing batches, gaps above five seconds, PID changes and unexpected counts. A restarted workload began a fresh segment. The short run provided no six-hour result, no retained-byte estimate and no production recommendation.
+
+[Index](index.md)

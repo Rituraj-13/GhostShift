@@ -21,3 +21,11 @@ The planning estimate allowed a first unattended attempt on December 21, a retry
 During the event window, rerun `npm run check` and verify the [wiki links](index.md) daily. Resolve any failures before starting an overnight attempt.
 
 [Index](index.md)
+
+## 2026-12-18 · Readiness after the live demonstration
+
+The [three-agent run](maintenance.md) at `GhostShift@f97c56db9f1e` produced a local brief. The [separate crash rehearsal](verification.md) used a deterministic offline provider. The timed candidate check lasted ten seconds during the live run. The six-hour entry requirement remained outstanding.
+
+On 2026-12-18, the remaining submission work included confirming registration, obtaining an approved open-source license and publication permission, connecting the public repository to the event SonarQube quality gate, recording a continuous live run, filming the demo and submitting feedback. The organizer’s [rules](https://www.wemakedevs.org/hackathons/nightshift/rules) set the deadline at 23:59 IST on December 23.
+
+The demo outline proposed on 2026-12-18 opened with the 7.0.5 counterexample, showed Tirion development evidence and all three Omega roles, interrupted the candidate workload on camera, resumed under the same ID, then compared the dashboard with the separate overnight log and the actual quality gate. Use only genuine run records and show the execution mode on screen.

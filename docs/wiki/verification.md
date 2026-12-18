@@ -31,3 +31,9 @@ The first resume preserved all five committed records and retried the interrupte
 Resume checks the private checkpoint’s checksum, original run ID, Node version, plan and workload hashes. Linux `flock` prevents concurrent resumes on the same machine. Keep raw checkpoints private.
 
 This run tested the calibration controller. Verification of a repair, reuse of a patch across a restart and [six hours of unattended agent activity](night-shift.md) still require separate evidence.
+
+## 2026-12-18 · Queue recovery evidence
+
+The [queue upgrade](maintenance.md) in `GhostShift@f97c56db9f1e` superseded the planned library patch for this demonstration. A separate **offline** rehearsal stopped the real controller during the sixth stage after one batch had reached disk. The first restart retained five stage results, three handoffs, the calibration ID and the exact candidate manifest hash. It ran a new six-second endurance segment with 180 calls before verification. The previous partial log remained separate.
+
+The second restart restored seven stages and produced the same decision. The live shift separately demonstrated a completed replay with four existing receipts and zero additional calls. Neither check established recovery of an in-flight model request. The implementation blocked uncertain live requests to prevent duplicate charges. See the [rehearsal instructions](../../README.md#interrupt-and-resume).

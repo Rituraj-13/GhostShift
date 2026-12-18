@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-18 · Three-agent queue upgrade
+
+In `GhostShift@f97c56db9f1e`, a live [maintenance shift](maintenance.md) verified a local pin change. A separate crash rehearsal recovered five completed stages. The [morning brief](../morning-brief.png) captured the ten-second diagnostic.
+
 ## 2026-12-18 · Local calibration milestone
 
 `GhostShift@3149a7ccb2a1` passed all 24 tests in a clean copy. The [benchmark](calibration.md) reproduced all 16 expected cases. An independent [recovery check](verification.md) restored five completed trials and ran the remaining 27. See the [quickstart](../../README.md#quickstart) to reproduce the calibration.
@@ -9,6 +13,7 @@
 - [Development scope](development.md) — On 2026-12-18 the owner chose the wiki location and limited provider access to this project.
 - [Calibration](calibration.md) — The 2026-12-18 review separated the preliminary p-map data from the two-trial acceptance test.
 - [Repair and verification](verification.md) — The 2026-12-18 plan specified independent tests, recovery and the limits of a long comparison.
+- [Queue maintenance](maintenance.md) — On 2026-12-18 three Omega agents used four Tirion calls to assess a dependency upgrade and check its result.
 
 ## Night Shift
 
