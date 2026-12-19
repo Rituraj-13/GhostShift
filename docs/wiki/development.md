@@ -25,3 +25,7 @@ The [controller](../../src/cli.ts) passes only `LANG` and `TZ` to each worker. I
 The owner later authorized a local-only experiment with an existing ChatGPT sign-in, up to 12 model invocations and continued production restrictions. This superseded the earlier runtime restriction for that experiment only. Automatic approval review declined a separate 23-request coding session. The live verification used four calls. No publication or continuing unattended spend was authorized by that decision.
 
 In `GhostShift@f97c56db9f1e`, Tirion contributed the [agent roles](../../src/crew.ts), [provider bridge](../../src/tirion.ts) and tests. Codex contributed integration, the queue example, endurance workload, reporting, testing and documentation. The [local experiment](maintenance.md) used zero metered API keys. The offline demo used a deterministic provider, identified separately in both reports.
+
+## 2026-12-19 · Publication scope
+
+The owner explicitly authorized the [public MIT release and service integrations](quality.md) for GhostShift alone. This superseded the initial restriction for publishing this project. The owner left the overnight run for later.

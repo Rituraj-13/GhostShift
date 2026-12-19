@@ -29,3 +29,7 @@ The [three-agent run](maintenance.md) at `GhostShift@f97c56db9f1e` produced a lo
 On 2026-12-18, the remaining submission work included confirming registration, obtaining an approved open-source license and publication permission, connecting the public repository to the event SonarQube quality gate, recording a continuous live run, filming the demo and submitting feedback. The organizer’s [rules](https://www.wemakedevs.org/hackathons/nightshift/rules) set the deadline at 23:59 IST on December 23.
 
 The demo outline proposed on 2026-12-18 opened with the 7.0.5 counterexample, showed Tirion development evidence and all three Omega roles, interrupted the candidate workload on camera, resumed under the same ID, then compared the dashboard with the separate overnight log and the actual quality gate. Use only genuine run records and show the execution mode on screen.
+
+## 2026-12-19 · Public repository
+
+The owner approved MIT publication and a free connection for GhostShift only. The [publication record](quality.md) superseded the earlier pending repository and license items. GitHub confirmed public visibility and the license. A passing Cloud gate and the deferred live run still required separate evidence.

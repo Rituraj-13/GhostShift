@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-19 · Publication and analysis
+
+The [quality checks](quality.md) in `GhostShift@34e71b0b297b` tested GitHub main, SonarQube analysis identity and Tirion workspace readiness. The page maps the earlier private commit IDs to public commits with the same file trees.
+
 ## 2026-12-18 · Three-agent queue upgrade
 
 In `GhostShift@f97c56db9f1e`, a live [maintenance shift](maintenance.md) verified a local pin change. A separate crash rehearsal recovered five completed stages. The [morning brief](../morning-brief.png) captured the ten-second diagnostic.
@@ -18,5 +22,6 @@ In `GhostShift@f97c56db9f1e`, a live [maintenance shift](maintenance.md) verifie
 ## Night Shift
 
 - [Submission and timing](night-shift.md) — The 2026-12-18 rules check identified the evidence to collect and the time needed for a second attempt.
+- [Quality checks](quality.md) — The 2026-12-19 publication record separates software tests, project readiness and actual Cloud analysis.
 
 Record later decisions as dated additions. Mark superseded entries and cite the repository and commit for implementation claims.
