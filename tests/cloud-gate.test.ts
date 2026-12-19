@@ -78,6 +78,18 @@ test('missing or stale analysis never falls back to an older or branch-level gat
   }
 });
 
+test('a remote analysis ID cannot supply an origin, path, extra query parameter or log line', async () => {
+  for (const key of ['//example.invalid', '../project_status', 'id?x=y', 'id%2Fpath', 'id&branch=main',
+    'id#fragment', 'id\r\nOK', 'x'.repeat(129)]) {
+    const { request, calls } = responses(branches, { analyses: [{ key, revision }] }, gate);
+    const result = await readCloudGate(project, revision, 'us', request);
+    assert.equal(result.status, 'MISSING');
+    assert.equal(result.ok, false);
+    assert.equal(result.analysisId, undefined);
+    assert.equal(calls.length, 2);
+  }
+});
+
 test('a passing gate reports SonarQube exclusions without imposing extra thresholds', async () => {
   const { request } = responses(branches, latest, { projectStatus: { status: 'OK', ignoredConditions: true, conditions: [] } });
   const result = await readCloudGate(project, revision, 'eu', request);
@@ -85,8 +97,18 @@ test('a passing gate reports SonarQube exclusions without imposing extra thresho
   assert.match(result.reason, /skipped/);
 });
 
-test('a failed, missing or inconsistent gate is never approved', async () => {
-  for (const projectStatus of [null, {}, { status: 'NONE' }, { status: 'ERROR' }, { status: 'WARN' },
+test('a baseline with no verdict and explicit gate failures retain their nonpassing statuses', async () => {
+  for (const status of ['NONE', 'ERROR', 'WARN']) {
+    const { request } = responses(branches, latest, { projectStatus: { status } });
+    const result = await readCloudGate(project, revision, 'eu', request);
+    assert.equal(result.ok, false);
+    assert.equal(result.status, status);
+    assert.equal(result.analysisId, analysis.key);
+  }
+});
+
+test('a missing or inconsistent gate is never approved', async () => {
+  for (const projectStatus of [null, {},
     { status: 'OK', conditions: [{ status: 'ERROR' }] }, { status: 'OK', ignoredConditions: 'false' }]) {
     const { request } = responses(branches, latest, { projectStatus });
     const result = await readCloudGate(project, revision, 'eu', request);

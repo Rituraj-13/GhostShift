@@ -7,7 +7,12 @@ import { vortex } from './tirion.ts';
 
 const root = fileURLToPath(projectPaths().root);
 const repository = 'Rituraj-13/GhostShift';
-const gitId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id);
+
+function gitId(value: unknown) {
+  const id = typeof value === 'string' && /^[a-f0-9]{40}$/u.exec(value)?.[0];
+  if (!id) throw new Error('Invalid GitHub commit');
+  return id;
+}
 
 export async function publicMain(request: typeof fetch = fetch) {
   const response = await request(`https://api.github.com/repos/${repository}/commits/main`, {
@@ -16,14 +21,13 @@ export async function publicMain(request: typeof fetch = fetch) {
   });
   if (!response.ok || response.redirected) throw new Error('GitHub main is unavailable');
   const body: unknown = await response.json();
-  if (!isRecord(body) || !gitId(body.sha) || !isRecord(body.commit)
-    || !isRecord(body.commit.tree) || !gitId(body.commit.tree.sha)) throw new Error('Invalid GitHub commit');
-  return { revision: body.sha, tree: body.commit.tree.sha };
+  if (!isRecord(body) || !isRecord(body.commit) || !isRecord(body.commit.tree)) throw new Error('Invalid GitHub commit');
+  return { revision: gitId(body.sha), tree: gitId(body.commit.tree.sha) };
 }
 
 function checkoutMatches(tree: string) {
-  const git = (...args: string[]) => execFileSync('git', args, {
-    cwd: root, env: { PATH: process.env.PATH, LANG: 'C', GIT_OPTIONAL_LOCKS: '0' },
+  const git = (...args: string[]) => execFileSync('/usr/bin/git', args, {
+    cwd: root, env: { PATH: '/usr/bin:/bin', LANG: 'C', GIT_OPTIONAL_LOCKS: '0' },
     encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
   }).trim();
   try {
@@ -31,28 +35,42 @@ function checkoutMatches(tree: string) {
   } catch { return false; }
 }
 
-export async function quality(args: string[]) {
-  const project = process.env.SONAR_PROJECT_KEY ?? 'Rituraj-13_GhostShift';
-  const region = process.env.SONAR_REGION ?? 'eu';
+function bindingStatus(binding: Awaited<ReturnType<typeof vortex>>, project: string) {
+  if (binding.ready && binding.project === project) return { ready: true, project, reason: 'Vortex is ready' };
+  const reason = binding.ready ? 'Vortex project mismatch' : [
+    'Vortex environment is incomplete or invalid', 'Vortex project mismatch', 'Vortex is disabled',
+    'Vortex is not configured', 'Vortex is not ready',
+  ].find(message => message === binding.reason) ?? 'Vortex status unavailable';
+  return { ready: false, project: null, reason };
+}
+
+export async function quality(args: string[], {
+  project = process.env.SONAR_PROJECT_KEY ?? 'Rituraj-13_GhostShift',
+  region = process.env.SONAR_REGION ?? 'eu',
+  request = fetch, checkBinding = vortex, checkCheckout = checkoutMatches,
+  write = (text: string) => { process.stdout.write(text); },
+} = {}) {
   if ((region !== 'us' && region !== 'eu') || !/^[A-Za-z0-9_.:-]{1,256}$/.test(project)
     || (args.length && (args.length !== 1 || args[0] !== '--json'))) {
     console.error('Usage: npm run quality -- [--json]. Check SONAR_PROJECT_KEY and SONAR_REGION (eu or us).');
     return 2;
   }
   const [binding, main] = await Promise.all([
-    vortex(root, project), publicMain().catch(() => null),
+    checkBinding(root, project), publicMain(request).catch(() => null),
   ]);
-  const gate = main ? await readCloudGate(project, main.revision, region) : null;
-  const matches = main !== null && checkoutMatches(main.tree);
-  const ok = matches && binding.ready && gate?.ok === true;
-  const report = { ok, repository, project, region, main, matches, gate, vortex: binding };
-  console.log(args.includes('--json') ? JSON.stringify(report) : [
+  const gate = main ? await readCloudGate(project, main.revision, region, request) : null;
+  const matches = main !== null && checkCheckout(main.tree);
+  const connection = bindingStatus(binding, project);
+  const ok = matches && connection.ready && gate?.ok === true;
+  const report = { ok, repository, project, region, main, matches, gate, vortex: connection };
+  const output = args.includes('--json') ? JSON.stringify(report) : [
     `GitHub · ${repository} main · ${main?.revision ?? 'unavailable'}`,
     `Checkout · ${matches ? 'matches public main' : 'could not verify a clean match'}`,
     `SonarQube Cloud · ${gate?.status ?? 'UNKNOWN'} · ${gate?.reason ?? 'No public revision to check'}`,
-    `Tirion · ${binding.reason} · expected project ${project}`,
+    `Tirion · ${connection.reason} · expected project ${project}`,
     `Integration checks · ${ok ? 'passed' : 'incomplete'}`,
-  ].join('\n'));
+  ].join('\n');
+  write(`${output}\n`);
   return ok ? 0 : 1;
 }
 

@@ -30,7 +30,7 @@ The original example stays pinned to 7.0.2. Inspect the before and after copies,
 
 Each role runs through [OmegaRuntime](src/crew.ts). The [workflow](src/maintenance.ts) validates identities, references and actions. The host alone selects a version. It requires a unique clean release across the complete benchmark, reproduces the original defect and runs the unchanged regression with the new pin. A missing measurement, failed control or agent hold keeps the shift from passing.
 
-Live mode requires an already authorized Tirion workspace. The tested setup used Tirion 0.5.0.983 with an existing ChatGPT sign-in via the Codex integration and the workspace build role `profile:chatgpt/gpt-6.1-sol`. Run `tirion config explain roles.build --json` locally from the project root to check the role. Other profiles are unsupported. Never commit settings, tokens or provider transcripts.
+Live mode requires an already authorized Tirion workspace. The bridge uses the Linux executable at `$HOME/.local/bin/tirion`. Install a regular file owned by your user with no group or public write access. The tested setup used Tirion 0.5.0.983 with an existing ChatGPT sign-in via the Codex integration and the workspace build role `profile:chatgpt/gpt-6.1-sol`. Run `tirion config explain roles.build --json` locally from the project root to check the role. Other profiles are unsupported. Never commit settings, tokens or provider transcripts.
 
 The following command **uses your ChatGPT allowance**. It sends structured sample evidence, the small queue source and manifest, and prior handoffs to the model. Each request runs through a fresh, tool-free [Tirion session](src/tirion.ts). The live run on December 18 used four requests. The limit includes format corrections and persists on resume. The CLI accepts 1–10 requests, with at least four needed to finish.
 
@@ -41,6 +41,8 @@ node src/cli.ts shift --local --max-calls 6 --soak-seconds 10
 The report directory contains `report.html`, a portable `report.md`, `decision.json`, `events.jsonl` and a separate batch log when requested. The local verdict covers the queue sample only. Production, review and publication stay blocked. A Vortex status check alone cannot clear them.
 
 ## SonarQube Cloud and Vortex
+
+[GhostShift on SonarQube Cloud](https://sonarcloud.io/project/overview?id=Rituraj-13_GhostShift) tracks the public `main` branch. A first analysis can establish a baseline with status `NONE`. The check requires an explicit `OK` for the current GitHub revision.
 
 Run the integration check from a clean checkout. It uses public, read-only APIs and the local Tirion connection. It does not start a shift, call a model, upload source or change the gate.
 

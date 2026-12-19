@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
-import { isAbsolute, normalize } from 'node:path';
+import { lstat, mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
+import { isAbsolute, join, normalize } from 'node:path';
 
 export interface Receipt { sessionId: string; requests: number; [key: string]: unknown }
 
@@ -10,9 +10,9 @@ const object = (value: unknown): ObjectValue => {
   return value as ObjectValue;
 };
 const safeCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const environment = (): NodeJS.ProcessEnv => ({
-  PATH: process.env.PATH,
-  HOME: process.env.HOME,
+const environment = () => ({
+  PATH: '/usr/bin:/bin',
+  HOME: process.env.HOME ?? '',
   DO_NOT_TRACK: '1',
   TIRION_DISABLE_UPDATE_CHECK: '1',
 });
@@ -33,10 +33,22 @@ function commandFailure(raw: string, code: unknown): Error {
   return Object.assign(new BridgeError('Tirion command failed'), { error: details });
 }
 
-function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string):
+async function tirionExecutable(home: string | undefined): Promise<string> {
+  if (!home || !isAbsolute(home) || normalize(home) !== home) throw new BridgeError('Tirion command failed');
+  const path = join(home, '.local', 'bin', 'tirion');
+  const info = await lstat(path);
+  if (!info.isFile() || info.uid !== process.getuid?.() || !(info.mode & 0o100) ||
+      (info.mode & 0o022) || await realpath(path) !== path) {
+    throw new BridgeError('Tirion command failed');
+  }
+  return path;
+}
+
+async function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string):
     Promise<{ stdout: string; exitCode: 0 | 1 }> {
+  const executable = await tirionExecutable(env.HOME);
   return new Promise((resolve, reject) => {
-    const child = execFile('tirion', args, {
+    const child = execFile(executable, args, {
       cwd, env, timeout: args[0] === '--in-process' ? 160_000 : 10_000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL',
       encoding: 'utf8',
     }, (error, stdout) => {
@@ -52,17 +64,17 @@ function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string
   });
 }
 
-function profilePath(raw: string): string {
+function profilePath(raw: string, home: string): string {
   const response = object(JSON.parse(raw));
   const data = object(response.data);
   const path = data.source_path;
+  const workspaces = join(home, '.tirion', 'workspaces') + '/';
   if (response.schema !== 1 || response.command !== 'config.explain' ||
       data.field !== 'roles.build' || data.value !== 'profile:chatgpt/gpt-6.1-sol' ||
       data.source !== 'local' || typeof path !== 'string' || !isAbsolute(path) ||
       normalize(path) !== path || /[\x00-\x20\x7f]/u.test(path) ||
-      !process.env.HOME || !isAbsolute(process.env.HOME) ||
-      !path.startsWith(`${process.env.HOME}/.tirion/workspaces/`) ||
-      !/^[^/]+\/config\/local-settings\.toml$/u.test(path.slice(`${process.env.HOME}/.tirion/workspaces/`.length))) {
+      !path.startsWith(workspaces) ||
+      !/^[^/]+\/config\/local-settings\.toml$/u.test(path.slice(workspaces.length))) {
     throw new Error('Authorized Tirion profile unavailable');
   }
   return path;
@@ -104,11 +116,14 @@ function completion(raw: string): { text: string; receipt: Receipt } {
 export async function complete(prompt: string, _cwd: string): Promise<{ text: string; receipt: Receipt }> {
   let root: string | undefined;
   let reason = 'Tirion profile unavailable';
+  let result: ReturnType<typeof completion>;
+  let cleanupFailed = false;
   try {
-    const config = await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), environment());
-    const settings = profilePath(config.stdout);
+    const env = environment();
+    const config = await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), env);
+    const settings = profilePath(config.stdout, env.HOME);
     reason = 'Tirion command failed';
-    root = await mkdtemp('/tmp/ghostshift-tirion-');
+    root = await mkdtemp(join(env.HOME, '.ghostshift-tirion-'));
     const work = `${root}/work`;
     const home = `${root}/home`;
     await mkdir(work, { mode: 0o700 });
@@ -119,19 +134,21 @@ export async function complete(prompt: string, _cwd: string): Promise<{ text: st
       '--prompt-permission-mode', 'fail-on-ask', '--build-provider-profile', 'chatgpt',
       '--build-base-model', 'gpt-6.1-sol', '--max-model-requests', '1', '--format', 'result-json',
       '--timeout', '150', '--quiet', '--prompt', '-',
-    ], work, { ...environment(), TIRION_HOME: home, TIRION_SETTINGS_PATH: settings,
+    ], work, { ...env, TIRION_HOME: home, TIRION_SETTINGS_PATH: settings,
       TMPDIR: root, TMP: root, TEMP: root }, `Respond to the following task as plain text.\n\n${prompt}`);
     reason = 'Tirion invalid response';
-    return completion(stdout);
+    result = completion(stdout);
   } catch (error) {
     throw error instanceof BridgeError && reason !== 'Tirion profile unavailable'
       ? error : new BridgeError(reason);
   } finally {
     if (root) {
       try { await rm(root, { recursive: true, force: true }); }
-      catch { throw new Error('Tirion isolation cleanup failed'); }
+      catch { cleanupFailed = true; }
     }
   }
+  if (cleanupFailed) throw new BridgeError('Tirion isolation cleanup failed');
+  return result;
 }
 
 const vortexKey = /^[A-Za-z0-9_.:-]{1,256}$/u;
