@@ -33,3 +33,7 @@ The demo outline proposed on 2026-12-18 opened with the 7.0.5 counterexample, sh
 ## 2026-12-19 · Public repository
 
 The owner approved MIT publication and a free connection for GhostShift only. The [publication record](quality.md) superseded the earlier pending repository and license items. GitHub confirmed public visibility and the license. A passing Cloud gate and the deferred live run still required separate evidence.
+
+## 2026-12-19 · Main gate verified
+
+The [live Cloud result](quality.md#2026-12-19--live-service-checks) for `GhostShift@8dbbca0a466b` superseded the pending gate item above. The six-hour live run remained deferred at the owner’s request. The sprint’s short checks did not count toward it.

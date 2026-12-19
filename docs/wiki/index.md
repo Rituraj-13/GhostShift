@@ -4,6 +4,8 @@
 
 The [quality checks](quality.md) in `GhostShift@34e71b0b297b` tested GitHub main, SonarQube analysis identity and Tirion workspace readiness. The page maps the earlier private commit IDs to public commits with the same file trees.
 
+On 2026-12-19 the [live quality gate](quality.md#2026-12-19--live-service-checks) passed on `GhostShift@8dbbca0a466b`. Tirion’s SonarQube tools connected, while Vortex remained unavailable on the free organization.
+
 ## 2026-12-18 · Three-agent queue upgrade
 
 In `GhostShift@f97c56db9f1e`, a live [maintenance shift](maintenance.md) verified a local pin change. A separate crash rehearsal recovered five completed stages. The [morning brief](../morning-brief.png) captured the ten-second diagnostic.

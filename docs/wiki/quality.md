@@ -19,3 +19,11 @@ In `GhostShift@34e71b0b297b`, [the CLI](../../src/quality.ts) compared a clean c
 The [automatic analysis settings](../../.sonarcloud.properties) in `GhostShift@bcc24cda16d0` identified source and test directories without any quality gate override. [SonarQube’s guide](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/automatic-analysis) and [Tirion’s reference](https://www.tirioncode.com/reference/extending/vortex/) distinguished a published branch analysis from a review of the files changed during a coding task.
 
 [Night Shift checklist](night-shift.md) · [Index](index.md)
+
+## 2026-12-19 · Live service checks
+
+SonarQube Cloud imported only GhostShift into the free organization. Automatic import of future repositories was off. The first scan of [e80e0d5](https://github.com/Rituraj-13/GhostShift/commit/e80e0d5) recorded six findings and returned `NONE` for the baseline. The project kept the default **Sonar way** gate throughout.
+
+The fixes in [GhostShift@8dbbca0a466b](https://github.com/Rituraj-13/GhostShift/commit/8dbbca0a466b) addressed process lookup, temporary directories, error handling and data flowing from service responses into URLs and output. SonarQube analysis `0a5715c7-1773-4953-a864-f00268ea9f35` returned `OK` for the exact public revision. All five evaluated conditions passed, none were ignored, and GitHub recorded a successful SonarCloud Code Analysis check. One new style finding requested `Number.NaN`.
+
+Tirion authenticated to SonarQube Cloud EU and discovered 16 MCP tools, including the project quality gate lookup. Its separate Vortex availability check reported that this organization lacked the entitlement. No paid plan or trial was started. [Tirion’s availability reference](https://www.tirioncode.com/reference/extending/vortex-details/) explains why a saved connection can coexist with disabled Vortex.

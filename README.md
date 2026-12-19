@@ -1,5 +1,7 @@
 # GhostShift
 
+[![SonarQube Cloud quality gate](https://sonarcloud.io/api/project_badges/measure?project=Rituraj-13_GhostShift&metric=alert_status)](https://sonarcloud.io/project/overview?id=Rituraj-13_GhostShift)
+
 **Which dependency update actually fixes the queue?** On [p-map](https://github.com/sindresorhus/p-map) 7.0.2, a job can finish correctly while a callback remains attached to the caller’s `AbortSignal`. Two newer versions pass the usual success test but still retain listeners on jobs cancelled before they start.
 
 GhostShift gives three Omega agents a [small queue](examples/queue/queue.mjs) and four installed releases. They reproduce the problem, challenge the smaller upgrades, and check a one-line change to a disposable copy. A local morning report shows the evidence behind the decision.
@@ -43,6 +45,8 @@ The report directory contains `report.html`, a portable `report.md`, `decision.j
 ## SonarQube Cloud and Vortex
 
 [GhostShift on SonarQube Cloud](https://sonarcloud.io/project/overview?id=Rituraj-13_GhostShift) tracks the public `main` branch. A first analysis can establish a baseline with status `NONE`. The check requires an explicit `OK` for the current GitHub revision.
+
+**The badge shows the Cloud gate.** The combined command below also requires Vortex in the local workspace. On December 19 the free organization passed the Cloud gate and Tirion connected to SonarQube’s MCP service. Vortex was unavailable to the organization, so the combined check correctly remained incomplete. See the [verification record](docs/wiki/quality.md#2026-12-19--live-service-checks).
 
 Run the integration check from a clean checkout. It uses public, read-only APIs and the local Tirion connection. It does not start a shift, call a model, upload source or change the gate.
 

@@ -50,7 +50,7 @@ function latestAnalysis(analyses: unknown) {
   if (!isRecord(first) || typeof first.key !== 'string' || typeof first.revision !== 'string') return;
   const id = /^[A-Za-z0-9_-]{1,128}$/u.exec(first.key)?.[0];
   if (!id) return;
-  const time = typeof first.date === 'string' ? Date.parse(first.date) : NaN;
+  const time = typeof first.date === 'string' ? Date.parse(first.date) : Number.NaN;
   return { id, revision: first.revision, analyzedAt: Number.isFinite(time) ? new Date(time).toISOString() : undefined };
 }
 
