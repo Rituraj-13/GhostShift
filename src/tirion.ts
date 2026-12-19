@@ -33,15 +33,19 @@ function commandFailure(raw: string, code: unknown): Error {
   return Object.assign(new BridgeError('Tirion command failed'), { error: details });
 }
 
-function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string): Promise<string> {
+function run(args: string[], cwd: string, env: NodeJS.ProcessEnv, input?: string):
+    Promise<{ stdout: string; exitCode: 0 | 1 }> {
   return new Promise((resolve, reject) => {
     const child = execFile('tirion', args, {
       cwd, env, timeout: args[0] === '--in-process' ? 160_000 : 10_000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL',
       encoding: 'utf8',
     }, (error, stdout) => {
-      if (error) reject(args[0] === '--in-process'
+      if (!error) resolve({ stdout, exitCode: 0 });
+      else if (args[0] === 'vortex' && args[1] === 'status' && error.code === 1 && !error.killed) {
+        // Tirion reports disabled and unconfigured connections on stdout with exit 1.
+        resolve({ stdout, exitCode: 1 });
+      } else reject(args[0] === '--in-process'
         ? commandFailure(stdout, error.code) : new BridgeError('Tirion command failed'));
-      else resolve(stdout);
     });
     child.stdin?.on('error', () => { /* A closed child is handled by its completion callback. */ });
     child.stdin?.end(input);
@@ -101,14 +105,15 @@ export async function complete(prompt: string, _cwd: string): Promise<{ text: st
   let root: string | undefined;
   let reason = 'Tirion profile unavailable';
   try {
-    const settings = profilePath(await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), environment()));
+    const config = await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), environment());
+    const settings = profilePath(config.stdout);
     reason = 'Tirion command failed';
     root = await mkdtemp('/tmp/ghostshift-tirion-');
     const work = `${root}/work`;
     const home = `${root}/home`;
     await mkdir(work, { mode: 0o700 });
     await mkdir(home, { mode: 0o700 });
-    const raw = await run([
+    const { stdout } = await run([
       '--in-process', '--ephemeral', '--mode', 'ask', '--access', 'manual', '--deny-tool', '*',
       '--no-subagents', '--no-memory-auto-save', '--shell-sandbox', 'required',
       '--prompt-permission-mode', 'fail-on-ask', '--build-provider-profile', 'chatgpt',
@@ -117,7 +122,7 @@ export async function complete(prompt: string, _cwd: string): Promise<{ text: st
     ], work, { ...environment(), TIRION_HOME: home, TIRION_SETTINGS_PATH: settings,
       TMPDIR: root, TMP: root, TEMP: root }, `Respond to the following task as plain text.\n\n${prompt}`);
     reason = 'Tirion invalid response';
-    return completion(raw);
+    return completion(stdout);
   } catch (error) {
     throw error instanceof BridgeError && reason !== 'Tirion profile unavailable'
       ? error : new BridgeError(reason);
@@ -129,19 +134,45 @@ export async function complete(prompt: string, _cwd: string): Promise<{ text: st
   }
 }
 
-export async function vortex(cwd: string): Promise<{ ready: boolean; project: string | null; reason: string }> {
+const vortexKey = /^[A-Za-z0-9_.:-]{1,256}$/u;
+
+function vortexEnvironment(): NodeJS.ProcessEnv | null {
+  const { TIRION_VORTEX_TOKEN: token, TIRION_VORTEX_CLOUD: cloud,
+    TIRION_VORTEX_ORGANIZATION: organization, TIRION_VORTEX_PROJECT: project } = process.env;
+  if ([token, cloud, organization, project].every(value => value === undefined)) return environment();
+  // A partial override must never fall back to a saved connection.
+  if (!token || !/^[\x21-\x7e]{1,4096}$/u.test(token) || (cloud !== 'eu' && cloud !== 'us') ||
+      !organization || !vortexKey.test(organization) || !project || !vortexKey.test(project)) return null;
+  return { ...environment(), TIRION_VORTEX_TOKEN: token, TIRION_VORTEX_CLOUD: cloud,
+    TIRION_VORTEX_ORGANIZATION: organization, TIRION_VORTEX_PROJECT: project };
+}
+
+export async function vortex(cwd: string, expectedProject?: string):
+    Promise<{ ready: boolean; project: string | null; reason: string }> {
+  const blocked = (reason: string) => ({ ready: false, project: null, reason });
+  const env = vortexEnvironment();
+  if (!env) return blocked('Vortex environment is incomplete or invalid');
+  const project = env.TIRION_VORTEX_PROJECT ?? expectedProject;
+  if (expectedProject !== undefined && (expectedProject !== project || !vortexKey.test(expectedProject))) {
+    return blocked('Vortex project mismatch');
+  }
   try {
-    const response = object(JSON.parse(await run(['vortex', 'status', '--json'], cwd, environment())));
+    const { stdout, exitCode } = await run(['vortex', 'status', '--json'], cwd, env);
+    const response = object(JSON.parse(stdout));
     const data = object(response.data);
+    if (response.schema !== 1 || response.command !== 'vortex.status') return blocked('Vortex status unavailable');
+    if (data.phase === 'disabled') return blocked('Vortex is disabled');
+    if (data.phase === 'unconfigured') return blocked('Vortex is not configured');
+    if (exitCode !== 0 || data.phase !== 'ready') return blocked('Vortex status unavailable');
     const binding = object(data.binding);
-    if (response.schema !== 1 || response.command !== 'vortex.status' || data.phase !== 'ready' ||
-        typeof binding.project_key !== 'string' || !/^[A-Za-z0-9_.:-]{1,256}$/u.test(binding.project_key) ||
+    if (typeof binding.project_key !== 'string' || !vortexKey.test(binding.project_key) ||
         !Array.isArray(data.available_tools) || !data.available_tools.includes('vortex_analyze_changes') ||
         !data.available_tools.every(tool => typeof tool === 'string' && tool.trim().length > 0)) {
-      return { ready: false, project: null, reason: 'Vortex is not ready' };
+      return blocked('Vortex is not ready');
     }
+    if (project !== undefined && binding.project_key !== project) return blocked('Vortex project mismatch');
     return { ready: true, project: binding.project_key, reason: 'Vortex is ready' };
   } catch {
-    return { ready: false, project: null, reason: 'Vortex status unavailable' };
+    return blocked('Vortex status unavailable');
   }
 }

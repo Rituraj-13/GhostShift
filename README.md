@@ -40,6 +40,23 @@ node src/cli.ts shift --local --max-calls 6 --soak-seconds 10
 
 The report directory contains `report.html`, a portable `report.md`, `decision.json`, `events.jsonl` and a separate batch log when requested. The local verdict covers the queue sample only. Production, review and publication stay blocked. A Vortex status check alone cannot clear them.
 
+## SonarQube Cloud and Vortex
+
+Run the integration check from a clean checkout. It uses public, read-only APIs and the local Tirion connection. It does not start a shift, call a model, upload source or change the gate.
+
+```sh
+npm run quality
+npm run --silent quality -- --json
+```
+
+The check compares the checkout tree with [GitHub main](https://github.com/Rituraj-13/GhostShift/tree/main), checks that SonarQube’s latest main analysis names that exact commit, and looks up its gate by analysis ID. It also checks for Tirion’s `vortex_analyze_changes` tool on the expected project. Exit 0 means all checks passed. Exit 1 means a check failed or evidence was unavailable. Exit 2 means invalid options. An old scan, a different project or a disabled connection stays visible.
+
+For a new installation, import **only GhostShift** into [SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github). Use [automatic analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/automatic-analysis) with the existing event gate. The [scope file](.sonarcloud.properties) identifies `src` and `examples` as sources and `tests` as tests. This method does not ingest coverage reports. Avoid running a second scanner alongside it.
+
+In the repository, open Tirion and select `/config vortex`. Use the browser sign-in and select the same Cloud organization and project. Run `tirion vortex status` to confirm availability. For a different project key or region, set `SONAR_PROJECT_KEY` and `SONAR_REGION` (`eu` or `us`) for the check. The defaults are `Rituraj-13_GhostShift` and `eu`. Keep credentials in Tirion’s protected storage.
+
+Vortex readiness reports that analysis is available. A completed [Vortex review](https://www.tirioncode.com/docs/vortex/) has its own record in Tirion. The queue agents use isolated, tool-free model sessions and never receive the SonarQube token. The GitHub gate applies to the published commit, separately from any disposable candidate workspace.
+
 ### Sustained testing
 
 Add `--soak-seconds N` to a new shift to put a timed workload between the pin change and the final Verifier handoff. A single long-lived process uses p-map 7.0.6. Each second it runs 20 steady calls, a burst of seven, one mapper failure and two cancellation cases. It checks listener identities after drain and records PID, elapsed time, counts, heap and resident memory. A gap over five seconds or a change in worker identity invalidates the segment. A restart begins a fresh log.

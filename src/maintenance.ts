@@ -320,7 +320,7 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
         requireEvidence(result.trials.length === 32 && result.trials.every(valid) && selectRelease(matrix));
         const sample = await verifySample(folder, baseline);
         requireEvidence(reproduced(sample));
-        if (d.mode === 'local') d.vortex = await vortex(join(folder, baseline));
+        if (d.mode === 'local') d.vortex = await vortex(join(folder, baseline), process.env.SONAR_PROJECT_KEY ?? 'Rituraj-13_GhostShift');
         d.baseline = sample;
         d.matrix = matrix;
         d.trials = result.trials.length;

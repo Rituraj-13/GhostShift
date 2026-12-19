@@ -9,6 +9,9 @@ test('offline Tirion bridge isolation and fail-closed responses', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ghostshift-bridge-test-'));
   const originalPath = process.env.PATH;
   const originalSecret = process.env.GHOSTSHIFT_TEST_SECRET;
+  const connection = { TIRION_VORTEX_TOKEN: 'fake-token', TIRION_VORTEX_CLOUD: 'eu',
+    TIRION_VORTEX_ORGANIZATION: 'fake-org', TIRION_VORTEX_PROJECT: 'expected-project' };
+  const originalConnection = Object.keys(connection).map(key => [key, process.env[key]] as const);
   const cli = join(root, 'tirion');
   const record = join(root, 'record.json');
   const settings = `${process.env.HOME}/.tirion/workspaces/controller/config/local-settings.toml`;
@@ -27,6 +30,7 @@ test('offline Tirion bridge isolation and fail-closed responses', async () => {
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args[0] === 'config') {
+  if (Object.keys(process.env).some(key => key.startsWith('TIRION_VORTEX_'))) process.exit(2);
   console.log(JSON.stringify({schema:1,command:'config.explain',data:{field:'roles.build',value:'profile:chatgpt/gpt-6.1-sol',source:${JSON.stringify(authorized ? 'local' : 'user')},source_path:${JSON.stringify(sourcePath)}}}));
 } else {
   let input = '';
@@ -45,6 +49,7 @@ if (args[0] === 'config') {
   try {
     process.env.PATH = root;
     process.env.GHOSTSHIFT_TEST_SECRET = 'must-not-pass';
+    Object.assign(process.env, connection);
     await fixture(result);
     const output = await complete('/not-a-command @file !run', '/untrusted/nonexistent');
     assert.equal(output.text, result.final_text);
@@ -56,6 +61,7 @@ if (args[0] === 'config') {
     assert.equal(captured.env.TIRION_SETTINGS_PATH, settings);
     assert.equal(captured.env.TIRION_HOME, captured.cwd.replace(/\/work$/u, '/home'));
     assert.equal(captured.env.GHOSTSHIFT_TEST_SECRET, undefined);
+    for (const key of Object.keys(connection)) assert.equal(captured.env[key], undefined);
     assert.ok(captured.input.startsWith('Respond to the following task as plain text.\n\n/'));
     assert.ok(!captured.args.includes('--allow-network'));
     assert.ok(captured.args.includes('--deny-tool'));
@@ -123,11 +129,39 @@ if (args[0] === 'config') {
       phase: 'ready', binding: { project_key: 'expected-project' }, available_tools: ['vortex_analyze_changes'],
     } };
     await fixture(status);
+    const mismatch = { ready: false, project: null, reason: 'Vortex project mismatch' };
+    for (const cloud of ['eu', 'us']) {
+      process.env.TIRION_VORTEX_CLOUD = cloud;
+      assert.equal((await vortex(root, 'expected-project')).ready, true);
+      const call = JSON.parse(await readFile(record, 'utf8'));
+      assert.deepEqual(call.args, ['vortex', 'status', '--json']);
+      assert.equal(call.env.GHOSTSHIFT_TEST_SECRET, undefined);
+      for (const [key, value] of Object.entries({ ...connection, TIRION_VORTEX_CLOUD: cloud })) {
+        assert.equal(call.env[key], value);
+      }
+    }
+    process.env.TIRION_VORTEX_PROJECT = 'other-project';
+    assert.deepEqual(await vortex(root), mismatch);
+    await rm(record);
+    assert.deepEqual(await vortex(root, 'expected-project'), mismatch);
+    for (const [key, value] of Object.entries({ TIRION_VORTEX_TOKEN: 'fake\ntoken', TIRION_VORTEX_CLOUD: 'other',
+      TIRION_VORTEX_ORGANIZATION: '../unsafe', TIRION_VORTEX_PROJECT: 'unsafe project' })) {
+      Object.assign(process.env, connection);
+      for (const invalid of [undefined, '', value]) {
+        if (invalid === undefined) delete process.env[key];
+        else process.env[key] = invalid;
+        assert.deepEqual(await vortex(root), { ready: false, project: null, reason: 'Vortex environment is incomplete or invalid' });
+      }
+    }
+    await assert.rejects(access(record));
+    for (const key of Object.keys(connection)) delete process.env[key];
     assert.deepEqual(await vortex(root), { ready: true, project: 'expected-project', reason: 'Vortex is ready' });
+    assert.deepEqual(await vortex(root, 'other-project'), mismatch);
     const statusRecord = JSON.parse(await readFile(record, 'utf8'));
     assert.equal(statusRecord.cwd, root);
     assert.equal(statusRecord.env.TIRION_SETTINGS_PATH, undefined);
     assert.equal(statusRecord.env.TIRION_HOME, undefined);
+    for (const key of Object.keys(connection)) assert.equal(statusRecord.env[key], undefined);
     for (const data of [{ ...status.data, phase: 'disabled' }, { ...status.data, available_tools: [] },
       { phase: 'ready', available_tools: ['vortex_analyze_changes'] },
       { ...status.data, available_tools: ['search'] },
@@ -138,8 +172,24 @@ if (args[0] === 'config') {
       await fixture({ ...status, data });
       assert.equal((await vortex(root)).ready, false);
     }
-    await fixture(status, 1);
-    assert.equal((await vortex(root)).ready, false);
+    const disabled = { ...status, data: { phase: 'disabled', message: 'private diagnostic must-not-pass',
+      available_tools: [], source: 'settings' } };
+    await fixture(disabled, 1);
+    assert.deepEqual(await vortex(root), { ready: false, project: null, reason: 'Vortex is disabled' });
+    await fixture({ ...disabled, data: { ...disabled.data, phase: 'unconfigured' } }, 1);
+    assert.deepEqual(await vortex(root), { ready: false, project: null, reason: 'Vortex is not configured' });
+    const unavailable = { ready: false, project: null, reason: 'Vortex status unavailable' };
+    for (const value of [status, { ...disabled, schema: 2 }, { ...disabled, command: 'other' },
+      { ...disabled, data: { phase: 'private diagnostic' } }]) {
+      await fixture(value, 1);
+      assert.deepEqual(await vortex(root), unavailable);
+    }
+    await fixture(disabled, 2);
+    assert.deepEqual(await vortex(root), unavailable);
+    await fixture('private malformed {', 1, true, settings, true);
+    assert.deepEqual(await vortex(root), unavailable);
+    await fixture({ ...disabled, padding: 'x'.repeat(256 * 1024) }, 1);
+    assert.deepEqual(await vortex(root), unavailable);
     await fixture(null);
     assert.equal((await vortex(root)).ready, false);
   } finally {
@@ -147,6 +197,10 @@ if (args[0] === 'config') {
     else process.env.PATH = originalPath;
     if (originalSecret === undefined) delete process.env.GHOSTSHIFT_TEST_SECRET;
     else process.env.GHOSTSHIFT_TEST_SECRET = originalSecret;
+    for (const [key, value] of originalConnection) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await rm(root, { recursive: true, force: true });
   }
 });
