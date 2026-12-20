@@ -7,6 +7,6 @@
     "test": "node regression.mjs"
   },
   "dependencies": {
-    "p-map": "7.0.2"
+    "p-map": "7.0.6"
   }
 }
