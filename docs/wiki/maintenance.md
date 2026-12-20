@@ -24,3 +24,7 @@ The [report screenshot](../morning-brief.png) showed the live result. The local 
 In `GhostShift@f97c56db9f1e` the [endurance worker](../../src/endurance-worker.ts) tested only the clean candidate. Each second it exercised 30 queue operations. The [controller](../../src/endurance.ts) checked the log for missing batches, gaps above five seconds, PID changes and unexpected counts. A restarted workload began a fresh segment. The short run provided no six-hour result, no retained-byte estimate and no production recommendation.
 
 [Index](index.md)
+
+## 2026-12-20 · Monitored shift
+
+In `GhostShift@1f98bc5f8bf1`, the [rehearsal](night-shift.md#2026-12-20--overnight-rehearsal) exercised the seven-stage workflow on the sample queue. The Observer, Investigator and Verifier used deterministic decisions for all four handoffs. One worker completed 60 batches in 60,001 ms with a maximum of zero added listeners. The [launcher](../../src/night.ts) labeled the evidence `offline-rehearsal`. The [recovery test](verification.md#2026-12-20--separate-segments) confirmed that resuming a diagnostic produced no overnight timeline.

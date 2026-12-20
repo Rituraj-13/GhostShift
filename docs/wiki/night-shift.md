@@ -37,3 +37,11 @@ The owner approved MIT publication and a free connection for GhostShift only. Th
 ## 2026-12-19 · Main gate verified
 
 The [live Cloud result](quality.md#2026-12-19--live-service-checks) for `GhostShift@8dbbca0a466b` superseded the pending gate item above. The six-hour live run remained deferred at the owner’s request. The sprint’s short checks did not count toward it.
+
+## 2026-12-20 · Overnight rehearsal
+
+On `GhostShift@1f98bc5f8bf1`, the [supervised launcher](../../scripts/night.sh) ran in a transient systemd user service with a temporary sleep inhibitor, private output and automatic restart disabled. The [preflight](../../src/preflight.ts) confirmed the local ChatGPT profile and sign-in horizon, filesystem and locking, Omega and [public gate](quality.md#2026-12-20--free-integration-policy). It could not measure remaining model allowance.
+
+The 60-second rehearsal passed all seven stages with [four deterministic handoffs](maintenance.md#2026-12-20--monitored-shift), 32 trials, 1,800 candidate operations and zero model calls. The UTC timeline matched all stage events and the batch log matched its recorded digest. The rehearsal and [recovery exercise](verification.md#2026-12-20--separate-segments) were separate. Neither counted toward the six-hour requirement.
+
+The owner requested preparation only. The [launch guide](../../README.md#prepare-an-uninterrupted-night-shift) described the separate live command and six-request cap. As of this rehearsal, the uninterrupted attempt, review of its log, registration confirmation, video, feedback and submission remained outstanding.

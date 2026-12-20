@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-20 · Overnight preparation
+
+In [GhostShift@1f98bc5f8bf1](https://github.com/Rituraj-13/GhostShift/commit/1f98bc5f8bf1b8a2090def9941e15135b2494adc) the [free integration checks](quality.md#2026-12-20--free-integration-policy) passed without Vortex. The [overnight rehearsal](night-shift.md#2026-12-20--overnight-rehearsal) and [recovery check](verification.md#2026-12-20--separate-segments) used deterministic decisions. The owner reserved a fresh six-hour attempt for later.
+
 ## 2026-12-19 · Publication and analysis
 
 The [quality checks](quality.md) in `GhostShift@34e71b0b297b` tested GitHub main, SonarQube analysis identity and Tirion workspace readiness. The page maps the earlier private commit IDs to public commits with the same file trees.

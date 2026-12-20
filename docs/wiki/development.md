@@ -29,3 +29,7 @@ In `GhostShift@f97c56db9f1e`, Tirion contributed the [agent roles](../../src/cre
 ## 2026-12-19 · Publication scope
 
 The owner explicitly authorized the [public MIT release and service integrations](quality.md) for GhostShift alone. This superseded the initial restriction for publishing this project. The owner left the overnight run for later.
+
+## 2026-12-20 · Rehearsal scope
+
+The owner chose free integrations and asked for [overnight preparation](night-shift.md#2026-12-20--overnight-rehearsal). Codex added the optional Vortex policy, preflight, service launcher and run evidence in `GhostShift@1f98bc5f8bf1`. All 74 tests passed. The rehearsal made zero model calls. The earlier experiment’s approval did not start an overnight attempt.

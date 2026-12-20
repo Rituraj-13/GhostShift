@@ -27,3 +27,11 @@ SonarQube Cloud imported only GhostShift into the free organization. Automatic i
 The fixes in [GhostShift@8dbbca0a466b](https://github.com/Rituraj-13/GhostShift/commit/8dbbca0a466b) addressed process lookup, temporary directories, error handling and data flowing from service responses into URLs and output. SonarQube analysis `0a5715c7-1773-4953-a864-f00268ea9f35` returned `OK` for the exact public revision. All five evaluated conditions passed, none were ignored, and GitHub recorded a successful SonarCloud Code Analysis check. One new style finding requested `Number.NaN`.
 
 Tirion authenticated to SonarQube Cloud EU and discovered 16 MCP tools, including the project quality gate lookup. Its separate Vortex availability check reported that this organization lacked the entitlement. No paid plan or trial was started. [Tirion’s availability reference](https://www.tirioncode.com/reference/extending/vortex-details/) explains why a saved connection can coexist with disabled Vortex.
+
+## 2026-12-20 · Free integration policy
+
+The owner made Vortex optional for GhostShift. This superseded the combined Vortex requirement recorded above and the original Vortex prerequisite for the [local experiment](verification.md). The owner kept SonarQube Cloud mandatory and deferred the actual live run.
+
+[GhostShift@1f98bc5f8bf1](https://github.com/Rituraj-13/GhostShift/commit/1f98bc5f8bf1b8a2090def9941e15135b2494adc) passed the unchanged Sonar way gate on public main. Analysis `ff93e091-64ab-4ed3-bba8-3faa770a39d3` passed all five conditions with none ignored. The project had zero open issues and GitHub showed a successful SonarCloud check. The clean checkout matched the public tree. The [quality command](../../src/quality.ts) treated disabled Vortex as advisory by default. The optional `--require-vortex` flag preserved the stricter check.
+
+The [preflight](../../src/preflight.ts) pinned the public GhostShift project in the EU region. A local candidate still had no authorization for review or deployment. See the [rehearsal](night-shift.md#2026-12-20--overnight-rehearsal).

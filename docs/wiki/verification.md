@@ -37,3 +37,9 @@ This run tested the calibration controller. Verification of a repair, reuse of a
 The [queue upgrade](maintenance.md) in `GhostShift@f97c56db9f1e` superseded the planned library patch for this demonstration. A separate **offline** rehearsal stopped the real controller during the sixth stage after one batch had reached disk. The first restart retained five stage results, three handoffs, the calibration ID and the exact candidate manifest hash. It ran a new six-second endurance segment with 180 calls before verification. The previous partial log remained separate.
 
 The second restart restored seven stages and produced the same decision. The live shift separately demonstrated a completed replay with four existing receipts and zero additional calls. Neither check established recovery of an in-flight model request. The implementation blocked uncertain live requests to prevent duplicate charges. See the [rehearsal instructions](../../README.md#interrupt-and-resume).
+
+## 2026-12-20 · Separate segments
+
+The [free integration decision](quality.md#2026-12-20--free-integration-policy) superseded the proposed Vortex prerequisite for the local queue workflow. The existing production and review restrictions stayed in place.
+
+In `GhostShift@1f98bc5f8bf1`, a stop after the first candidate batch left five completed stages. The next offline invocation restored those five and produced a separate six-batch segment. A second resume restored all seven stages with the same decision. Neither resume created an overnight timeline. A [synthetic test](../../tests/endurance.test.ts) checked the validator against 21,600 rows and rejected a segment one millisecond short. Only the separate [rehearsal](night-shift.md#2026-12-20--overnight-rehearsal) exercised the service.
