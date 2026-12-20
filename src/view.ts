@@ -38,7 +38,7 @@ function queueChanges(d: Decision, state: Desk['state']): Change[] {
     const selected = d.candidate?.version === to;
     if (failing) return {
       name: 'p-map', from, to, tests, status: 'rejected',
-      reason: `${scenario[failing.scenario] ?? failing.scenario} retained ${failing.observed.join(' / ')} listeners across two trials.`,
+      reason: `${scenario[failing.scenario] ?? failing.scenario} left ${failing.observed.join(' / ')} listeners in the two trials.`,
     };
     if (selected && state === 'verified') return {
       name: 'p-map', from, to, tests, status: 'accepted',

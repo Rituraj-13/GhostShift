@@ -35,3 +35,7 @@ The owner made Vortex optional for GhostShift. This superseded the combined Vort
 [GhostShift@1f98bc5f8bf1](https://github.com/Rituraj-13/GhostShift/commit/1f98bc5f8bf1b8a2090def9941e15135b2494adc) passed the unchanged Sonar way gate on public main. Analysis `ff93e091-64ab-4ed3-bba8-3faa770a39d3` passed all five conditions with none ignored. The project had zero open issues and GitHub showed a successful SonarCloud check. The clean checkout matched the public tree. The [quality command](../../src/quality.ts) treated disabled Vortex as advisory by default. The optional `--require-vortex` flag preserved the stricter check.
 
 The [preflight](../../src/preflight.ts) pinned the public GhostShift project in the EU region. A local candidate still had no authorization for review or deployment. See the [rehearsal](night-shift.md#2026-12-20--overnight-rehearsal).
+
+## 2026-12-20 · Issue triage
+
+In `GhostShift@908814a40454`, the [Cloud reader](../../src/sonar-actions.ts) checked the main analysis on each side of an unresolved-issue query. [Routing](../../src/routing.ts) ordered the review queue by applicable finding count and held affected edits. The preflight observed zero open issues and analysis `71b5c9e6-c3c9-4a4d-9ed0-0d26551791c2` passed all five conditions. Nonempty finding cases were exercised with [test data](../../tests/sonar-actions.test.ts). The main gate supplied project evidence only. Review of a candidate still required its own analysis.

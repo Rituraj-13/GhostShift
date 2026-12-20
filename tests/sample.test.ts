@@ -5,13 +5,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { projectPaths } from '../src/local.ts';
-import { verifySample } from '../src/sample.ts';
+import { verifySample, previewSamples } from '../src/sample.ts';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'ghostshift-queue-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('pre-proposal tests leave only the original copy and agree with the authorized trial', async t => {
+  const folder = await fixture(t);
+  const before = await verifySample(folder, '7.0.2');
+  const previews = await previewSamples(folder);
+  assert.deepEqual(await readdir(folder), ['7.0.2']);
+  assert.deepEqual(previews.map(r => r.version), ['7.0.3', '7.0.5', '7.0.6']);
+  assert.ok(previews.every(r => r.testHash === before.testHash && r.functional));
+  assert.deepEqual(previews.map(r => r.clean), [false, false, true]);
+  assert.deepEqual(previews.at(-1), await verifySample(folder, '7.0.6'));
+});
 
 test('only 7.0.6 cleans up all four queue paths with the unchanged regression', async t => {
   const folder = await fixture(t);

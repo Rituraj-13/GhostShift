@@ -83,6 +83,18 @@ export async function checkSample(folder: string, summary: Awaited<ReturnType<ty
   await checkExisting(join(folder, summary.version), files);
 }
 
+// Pre-proposal comparisons are disposable. Only an authorized pin gets a
+// durable candidate folder, built from scratch and measured again.
+export async function previewSamples(folder: string) {
+  await privateDirectory(folder);
+  const stage = await mkdtemp(join(folder, '.previews-'));
+  try {
+    const results = [];
+    for (const id of versions.slice(1)) results.push(await verifySample(stage, '7.0.' + id.slice(2)));
+    return results;
+  } finally { await rm(stage, { recursive: true, force: true }); }
+}
+
 async function regression(cwd: string) {
   const { stdout, code } = await new Promise<{ stdout: string; code: number }>((accept, reject) => {
     execFile(process.execPath, ['regression.mjs'], {

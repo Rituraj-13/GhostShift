@@ -22,7 +22,14 @@ test('monitored rehearsal exercises all three applications and restores complete
   const monitor: Monitor = {
     signal: { revision: 'a'.repeat(40), analysisId: 'test', total: 0, items: [],
       action: 'proceed', reason: 'No unresolved issues on main' },
-    stage: event => { updates.push(event.stage); },
+    stage: (event, decision) => {
+      updates.push(event.stage);
+      if (event.stage === 'measure') {
+        assert.equal(decision.candidate, null);
+        assert.equal(decision.previews?.length, 3);
+        assert.ok(decision.previews?.every(item => item.testHash === decision.baseline?.testHash));
+      }
+    },
     refresh: async () => { refreshes++; },
     restore: d => { restored = d.events.length; },
     batch: point => { assert.equal(point.batches, ++samples); },
@@ -35,6 +42,8 @@ test('monitored rehearsal exercises all three applications and restores complete
   });
   assert.equal(d.status, 'verified', d.reason);
   assert.equal(d.calls, 0);
+  assert.deepEqual(d.previews?.find(item => item.version === d.candidate?.version), d.candidate);
+  assert.ok(d.handoffs[1].evidenceIds.includes('queue-previews'));
   assert.equal(samples, 60);
   assert.ok(refreshes >= 3);
   assert.deepEqual(d.handoffs[1].edit, { package: 'p-map', from: '7.0.2', to: '7.0.6' });

@@ -28,3 +28,9 @@ In `GhostShift@f97c56db9f1e` the [endurance worker](../../src/endurance-worker.t
 ## 2026-12-20 · Monitored shift
 
 In `GhostShift@1f98bc5f8bf1`, the [rehearsal](night-shift.md#2026-12-20--overnight-rehearsal) exercised the seven-stage workflow on the sample queue. The Observer, Investigator and Verifier used deterministic decisions for all four handoffs. One worker completed 60 batches in 60,001 ms with a maximum of zero added listeners. The [launcher](../../src/night.ts) labeled the evidence `offline-rehearsal`. The [recovery test](verification.md#2026-12-20--separate-segments) confirmed that resuming a diagnostic produced no overnight timeline.
+
+## 2026-12-20 · Three applications
+
+The owner requested multiple applications and scheduled work. In `GhostShift@908814a40454`, the [overnight review](../overnight/spec.md) superseded the queue-only plan for monitored shifts. The Observer examined queue behavior. The Investigator could submit an exact dependency edit or decline a change. The Verifier checked trial eligibility and final results. The two additional Investigator decisions compared signed duration handling in ms and memory formatting in bytes. A typed edit could change only a tested example pin. A local manifest diff and disposable npm lockfiles remained separate from the published project.
+
+The [offline interruption exercise](verification.md#2026-12-20--interrupted-package-comparison) corrected two failing checks in ms and found no benefit from changing bytes. Its dashboard and review distinguished these outcomes from the [live diagnostic](night-shift.md#2026-12-20--model-backed-diagnostics).

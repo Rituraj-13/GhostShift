@@ -33,3 +33,7 @@ The owner explicitly authorized the [public MIT release and service integrations
 ## 2026-12-20 · Rehearsal scope
 
 The owner chose free integrations and asked for [overnight preparation](night-shift.md#2026-12-20--overnight-rehearsal). Codex added the optional Vortex policy, preflight, service launcher and run evidence in `GhostShift@1f98bc5f8bf1`. All 74 tests passed. The rehearsal made zero model calls. The earlier experiment’s approval did not start an overnight attempt.
+
+## 2026-12-20 · Expanded review
+
+The owner requested all six improvements in the [overnight plan](../overnight/spec.md). For `GhostShift@908814a40454`, Tirion generated TypeScript for the pin proposal contract, finding-based routing and display checks using the approved account. Codex reviewed and integrated these changes, implemented the data sources, scheduling, package trials, dashboard, documentation and tests, and exercised the [recovery workflow](verification.md#2026-12-20--interrupted-package-comparison). The scope excluded paid integrations and the official six-hour launch.

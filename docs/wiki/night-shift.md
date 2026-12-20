@@ -45,3 +45,9 @@ On `GhostShift@1f98bc5f8bf1`, the [supervised launcher](../../scripts/night.sh) 
 The 60-second rehearsal passed all seven stages with [four deterministic handoffs](maintenance.md#2026-12-20--monitored-shift), 32 trials, 1,800 candidate operations and zero model calls. The UTC timeline matched all stage events and the batch log matched its recorded digest. The rehearsal and [recovery exercise](verification.md#2026-12-20--separate-segments) were separate. Neither counted toward the six-hour requirement.
 
 The owner requested preparation only. The [launch guide](../../README.md#prepare-an-uninterrupted-night-shift) described the separate live command and six-request cap. As of this rehearsal, the uninterrupted attempt, review of its log, registration confirmation, video, feedback and submission remained outstanding.
+
+## 2026-12-20 · Model-backed diagnostics
+
+The [expanded workflow](maintenance.md#2026-12-20--three-applications) in `GhostShift@908814a40454` superseded the four-handoff rehearsal for overnight preparation. One short live diagnostic stopped when Tirion reported a provider error. On the next attempt, the Investigator received the release matrix and asked for the isolated queue regression and its test identity before proposing an upgrade. Both attempts stopped without accepting a candidate. The team decided to measure every release in a disposable preview and repeat the regression on the authorized copy.
+
+The official six-hour attempt remained deferred. The [offline recovery](verification.md#2026-12-20--interrupted-package-comparison) and short model calls provided separate evidence.

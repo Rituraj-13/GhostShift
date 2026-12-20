@@ -43,3 +43,9 @@ The second restart restored seven stages and produced the same decision. The liv
 The [free integration decision](quality.md#2026-12-20--free-integration-policy) superseded the proposed Vortex prerequisite for the local queue workflow. The existing production and review restrictions stayed in place.
 
 In `GhostShift@1f98bc5f8bf1`, a stop after the first candidate batch left five completed stages. The next offline invocation restored those five and produced a separate six-batch segment. A second resume restored all seven stages with the same decision. Neither resume created an overnight timeline. A [synthetic test](../../tests/endurance.test.ts) checked the validator against 21,600 rows and rejected a segment one millisecond short. Only the separate [rehearsal](night-shift.md#2026-12-20--overnight-rehearsal) exercised the service.
+
+## 2026-12-20 · Interrupted package comparison
+
+On `GhostShift@908814a40454` an offline service rehearsal stopped immediately after the first package decision. Recovery restored five stages and the ms review. The remaining comparison ran once. Both logs were preserved with separate 20-batch and 60-batch segments. The recovered decision included two local recommendations and three rejected upgrades. Its exported manifest diff passed `git apply --check`. No model calls were made.
+
+The [instructions](../../README.md#interrupt-and-resume) separated diagnostic recovery from the [official attempt](night-shift.md).

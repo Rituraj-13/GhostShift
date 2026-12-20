@@ -45,7 +45,7 @@ function trialContext(p: Portfolio, runId: string, trial: PackageTrial): Context
     pin: { name, from, choices: [to] },
     evidence: JSON.stringify({
       stage: 'baseline', sonar: p.signal,
-      scope: 'A local telemetry display. Both releases ran the same test. Only propose the new pin if it fixes a failed case without losing any passing behavior.',
+      scope: 'Local telemetry display. The comparison ran identical regression files on both releases, identified by trial.testHash. Only propose a local copy if the new pin fixes a failure without losing passing behavior. SonarQube main governs the project. A merge needs a separate candidate analysis.',
       trial, samples: p.samples, telemetryFailures: p.failures[name],
       constraint: reviewConstraint(p.signal, name) || 'No matching open findings',
     }),

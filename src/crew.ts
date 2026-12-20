@@ -39,7 +39,7 @@ const duties: Record<Role, string> = {
 
 const pinDuty = 'AUTHOR the exact typed package.json dependency edit for the supplied pin request. Use the supplied before/after tests, comparative matrix and sanitized SonarQube findings to judge measured improvement over the supplied baseline. Consider only the supplied package, exact current pin and allowed candidate pins. Recommend a candidate only when the evidence establishes a new measured benefit, passing behavior, unchanged test identity, no regressions and no blocking signal, including applicable SonarQube constraints. Choose challenge with the exact edit for that candidate only when these conditions are supported. Choose stop with null edit when there is no new benefit, any regression, a blocking signal or insufficient evidence, including missing or inconclusive comparisons or SonarQube constraints. Do not infer library internals. Do not propose other edits, dependencies or tools. The host independently checks the measurements and writes only the typed edit after verification; your recommendation neither performs a change nor authorizes production use.';
 
-const sharedDuty = 'Consider supplied SonarQube constraints in your judgment. Never conflate passing main with a passing isolated candidate; attribute each result to its actual revision, stage and test identity.';
+const sharedDuty = 'Apply the supplied SonarQube main gate and open issue constraints to the local trial. Scope each test result to its input and test identity. An isolated copy has no candidate Cloud verdict and cannot be merged or published. Only decide whether the measured local trial satisfies the requested stage.';
 
 const fields = [
   'schema', 'role', 'runId', 'findingId', 'revision',

@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-20 · Three applications
+
+The [expanded review](maintenance.md#2026-12-20--three-applications) in [GhostShift@908814a40454](https://github.com/Rituraj-13/GhostShift/commit/908814a40454ca687e94db0d58876b1c830aaddd) added two package comparisons, [issue triage](quality.md#2026-12-20--issue-triage), a dashboard and a local manifest diff. The [recovery test](verification.md#2026-12-20--interrupted-package-comparison) kept an accepted review across a restart. The [diagnostic notes](night-shift.md#2026-12-20--model-backed-diagnostics) recorded why an agent declined to propose a change.
+
 ## 2026-12-20 · Overnight preparation
 
 In [GhostShift@1f98bc5f8bf1](https://github.com/Rituraj-13/GhostShift/commit/1f98bc5f8bf1b8a2090def9941e15135b2494adc) the [free integration checks](quality.md#2026-12-20--free-integration-policy) passed without Vortex. The [overnight rehearsal](night-shift.md#2026-12-20--overnight-rehearsal) and [recovery check](verification.md#2026-12-20--separate-segments) used deterministic decisions. The owner reserved a fresh six-hour attempt for later.

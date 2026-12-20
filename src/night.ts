@@ -121,7 +121,9 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
     const minutes = desk.completed / 60;
     const ok = finishedNight(d, mode, minutes);
     desk.state = ok ? 'verified' : d.status === 'blocked' ? 'blocked' : 'interrupted';
-    desk.note = ok ? 'Local results only. Review the proposed edits and run a separate candidate gate before merging.' : d.reason;
+    const last = d.handoffs.at(-1);
+    const explanation = last && ['stop', 'hold'].includes(last.action) ? last.justification : d.reason;
+    desk.note = ok ? 'Local results only. Review the proposed edits and run a separate candidate gate before merging.' : explanation;
     syncView(desk, d);
     publishView(directory, desk);
     record(ok ? 'complete' : 'incomplete', { status: d.status, reason: d.reason,

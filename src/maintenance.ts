@@ -10,7 +10,7 @@ import { projectPaths } from './local.ts';
 import { isRecord, scenarios, versions, valid } from './model.ts';
 import { buildResults } from './presentation.ts';
 import { renderMarkdown, renderReport } from './report.ts';
-import { checkSample, verifySample } from './sample.ts';
+import { checkSample, previewSamples, verifySample } from './sample.ts';
 import { runEndurance, verifyEndurance, type Endurance, type EnduranceProgress } from './endurance.ts';
 import { complete, vortex } from './tirion.ts';
 import { privateDirectory, runCalibration, validRunId } from './workflow.ts';
@@ -50,6 +50,7 @@ export interface Decision {
   calls: number; maxCalls: number; receipts: CallReceipt[];
   seconds?: number; endurance?: Endurance;
   portfolio?: Portfolio;
+  previews?: SampleSummary[];
   vortex: Awaited<ReturnType<typeof vortex>>; productionBlocked: true; reviewBlocked: true;
 }
 interface State {
@@ -118,7 +119,7 @@ export function confirmed(before: SampleSummary | null, after: SampleSummary | n
 
 function metadata(d: Decision, stage: Review) {
   const evidenceIds = ['queue-before', ...scenarios];
-  if (d.portfolio) evidenceIds.push('sonar-main');
+  if (d.portfolio) evidenceIds.push('sonar-main', 'queue-previews');
   if (stage !== 'observe') evidenceIds.push('matrix', 'controls');
   if (stage === 'investigate') evidenceIds.push('manifest', 'queue-source');
   if (stage === 'verify') {
@@ -145,7 +146,8 @@ async function contextFor(d: Decision, stage: Review): Promise<Context> {
     measurement: 'Added abort listeners after drain, 1000 calls per trial. Shared signal except active_abort (last fresh signal). Queue counts follow case order, one operation each.',
     order: scenarios, cases, baseline: d.baseline, handoffs: d.handoffs,
     ...(d.portfolio && { sonarMain: d.portfolio.signal,
-      scopeOfChange: 'The matrix ran the identical control suite on each installed release. Propose only the minimal improved pin for a local trial. Its queue regression will run after authorization.',
+      queuePreviews: d.previews,
+      scopeOfChange: 'Each preview used a separate disposable queue copy and the same regression as baseline. Compare testHash, functional results and retained counts. The authorized pin must pass a fresh repeat. This decision covers only local testing. Main is the project gate. A merge requires separate candidate analysis.',
       ...(stage === 'verify' && { telemetry: d.portfolio.failures,
         reviews: d.portfolio.reviews.map(({ trial, status, reason, confirmed }) => ({ trial, status, reason, confirmed })) }),
     }),
@@ -275,6 +277,11 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     await verifyEndurance(out, d.endurance);
   }
   if (d.portfolio) {
+    if (d.baseline) {
+      requireEvidence(d.previews?.length === pins.length - 1 && d.previews.every((item, index) =>
+        item.version === pins[index + 1] && item.testHash === d.baseline?.testHash && item.functional));
+      if (d.candidate) requireEvidence(same(d.candidate, d.previews.find(item => item.version === d.candidate?.version)));
+    }
     await verifyPortfolio(d.portfolio, runId, join(root, '.ghostshift', 'shifts', runId), !!d.endurance);
     if (d.candidate) requireEvidence(d.handoffs[1].edit?.to === d.candidate.version);
   }
@@ -346,7 +353,8 @@ async function runScheduledReview(state: State, folder: string, monitor: Monitor
     p.reviews.push(job);
     delete state.pending;
     await save();
-    report(`compare ${name}`, `${job.status} · ${job.reason}`);
+    const action = job.status === 'accepted' ? 'Local trial passed' : job.status;
+    report(`compare ${name}`, `${action} · ${job.reason}`);
   } else {
     requireEvidence(existing?.trial.name === name);
     if (existing.confirmed) return;
@@ -427,6 +435,12 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
         requireEvidence(result.trials.length === 32 && result.trials.every(valid) && selectRelease(matrix));
         const sample = await verifySample(folder, baseline);
         requireEvidence(reproduced(sample));
+        if (d.portfolio) {
+          const previews = await previewSamples(folder);
+          requireEvidence(previews.every(item => item.testHash === sample.testHash && item.functional)
+            && previews.some(item => confirmed(sample, item, matrix)));
+          d.previews = previews;
+        }
         if (d.mode === 'local') d.vortex = await vortex(join(folder, baseline), process.env.SONAR_PROJECT_KEY ?? 'Rituraj-13_GhostShift');
         d.baseline = sample;
         d.matrix = matrix;
@@ -442,6 +456,7 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
         }
         const sample = await verifySample(folder, pin);
         requireEvidence(confirmed(d.baseline, sample, d.matrix));
+        if (d.portfolio) requireEvidence(same(sample, d.previews?.find(item => item.version === pin)));
         d.candidate = sample;
         outcome = pin;
       } else if (stage === 'endurance') {
