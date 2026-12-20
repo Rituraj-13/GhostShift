@@ -1,4 +1,5 @@
 import { isRecord } from './model.ts';
+import { publicJson } from './recovery.ts';
 
 export interface CloudGate {
   ok: boolean;
@@ -68,14 +69,9 @@ export async function readCloudGate(
   dashboard.searchParams.set('id', project);
   const result: Omit<CloudGate, 'status' | 'reason'> = { project, revision, url: dashboard.href, ok: false };
 
-  const signal = AbortSignal.timeout(15_000);
   async function read(url: URL, query: Record<string, string>) {
     url.search = new URLSearchParams(query).toString();
-    const response = await request(url, {
-      method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
-    });
-    if (!response.ok || response.redirected) throw new Error('Cloud request failed');
-    const body = await response.json();
+    const body = await publicJson(request, url);
     if (!isRecord(body)) throw new Error('Invalid Cloud response');
     return body;
   }

@@ -1,0 +1,12 @@
+{
+  "name": "rollout-window",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:rollout": "node window.test.mjs"
+  },
+  "dependencies": {
+    "semver": "7.6.1"
+  }
+}

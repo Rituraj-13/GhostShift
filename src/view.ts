@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderDesk, renderReview, type Desk } from './desk.ts';
+import { trackedExample } from './examples.ts';
 import type { Decision, NightMode } from './maintenance.ts';
 import type { SonarSignal } from './sonar-actions.ts';
 import { priorityQueue } from './routing.ts';
@@ -55,7 +56,11 @@ export function syncView(desk: Desk, d: Decision) {
   desk.changes = queueChanges(d, desk.state);
   const p = d.portfolio;
   if (!p) return;
-  for (const name of priorityQueue(p.signal)) {
+  desk.plan = p.plan && {
+    samples: p.plan.samples,
+    queue: p.plan.queue.map(({ name, action, reason }) => ({ name, action, reason })),
+  };
+  for (const name of p.plan?.queue.map(row => row.name) ?? priorityQueue(p.signal)) {
     const job = p.reviews.find(item => item.trial.name === name);
     if (!job) {
       const [from, to] = name === 'ms' ? ['2.0.0', '2.1.3'] : ['3.0.0', '3.1.2'];
@@ -96,10 +101,11 @@ export function publishView(directory: string, desk: Desk) {
 
 // Produce reviewable one-line changes only for the three tracked example manifests.
 function pinDiff(c: Change) {
-  const path = new Map([['p-map', 'examples/queue/package.json'], ['ms', 'examples/ms/package.json'],
-    ['bytes', 'examples/bytes/package.json']]).get(c.name);
-  if (!path || ![c.from, c.to].every(v => /^\d+\.\d+\.\d+$/u.test(v))) throw new Error('Unknown example edit');
+  if ((c.name !== 'p-map' && c.name !== 'ms' && c.name !== 'bytes')
+    || ![c.from, c.to].every(v => /^\d+\.\d+\.\d+$/u.test(v))) throw new Error('Unknown example edit');
+  const path = 'examples/' + (c.name === 'p-map' ? 'queue' : c.name) + '/package.json';
   const raw = readFileSync(new URL(path, projectPaths().root), 'utf8');
+  if (trackedExample(c.name, raw).dependencies[c.name] === c.to) return '';
   const lines = raw.trimEnd().split('\n');
   const index = lines.indexOf(`    "${c.name}": "${c.from}"`);
   if (index < 1 || index === lines.length - 1) throw new Error('The example manifest has changed');

@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { invokeAgent, validate, type Context, type Handoff } from './crew.ts';
 import { applyPackage, comparePackage, verifyPackage, type PackageTrial, type TrialPackage } from './package-trials.ts';
-import { priorityQueue, reviewConstraint } from './routing.ts';
+import { findingsFor, priorityQueue, reviewConstraint } from './routing.ts';
 import { validSignal, type SonarSignal } from './sonar-actions.ts';
+import { validRunId } from './workflow.ts';
 import { checkPulse, type Pulse } from './telemetry.ts';
 
 export interface PackageReview {
@@ -12,7 +13,17 @@ export interface PackageReview {
   reason: string;
   confirmed: boolean;
 }
+export interface PlannedReview {
+  name: TrialPackage;
+  action: 'investigate' | 'reassess';
+  reason: string;
+  findings: number;
+  delta: number;
+  previousRunId?: string;
+}
+
 export interface Portfolio {
+  plan?: { samples: number; failures: Portfolio['failures']; queue: PlannedReview[] };
   signal: SonarSignal;
   reviews: PackageReview[];
   samples: number;
@@ -37,14 +48,53 @@ export function measurePulse(p: Portfolio, point: Pulse, seconds: number) {
   return readings;
 }
 
+interface PreviousShift {
+  runId: string;
+  portfolio: Portfolio;
+}
+
+async function matchesRejection(previous: PreviousShift, current: Portfolio, name: TrialPackage) {
+  const prior = previous.portfolio;
+  const rejection = prior.reviews.find(job => job.trial?.name === name);
+  return validRunId(previous.runId) && rejection?.confirmed === true
+    && rejection.status === 'rejected' && !rejection.trial.eligible
+    && isDeepStrictEqual(prior.signal, current.signal) && prior.plan?.samples === current.samples
+    && isDeepStrictEqual(prior.plan.failures?.[name], current.failures[name])
+    && isDeepStrictEqual(await comparePackage(name), rejection.trial);
+}
+
+// Compare the same window of worker observations, not full-night totals against
+// an in-progress worker. A match only changes what the investigator must check.
+export async function planReviews(p: Portfolio, previous?: PreviousShift) {
+  const { signal, samples, failures } = p;
+  const queue: PlannedReview[] = [];
+  for (const name of priorityQueue(signal)) {
+    const findings = findingsFor(signal, name).length;
+    const delta = failures[name].before - failures[name].after;
+    if (previous && await matchesRejection(previous, p, name)) {
+      queue.push({ name, action: 'reassess', findings, delta, previousRunId: previous.runId,
+        reason: 'The same evidence led to a confirmed rejection. Check for counterevidence.' });
+    } else {
+      const reason = findings ? `Matching SonarQube rules need review (${findings}).`
+        : `Worker failures changed from ${failures[name].before} to ${failures[name].after} in ${samples} readings.`;
+      queue.push({ name, action: 'investigate', findings, delta, reason });
+    }
+  }
+  queue.sort((a, b) => b.findings - a.findings
+    || Number(a.action === 'reassess') - Number(b.action === 'reassess') || b.delta - a.delta);
+  return { samples, failures: structuredClone(failures), queue };
+}
+
 function trialContext(p: Portfolio, runId: string, trial: PackageTrial): Context {
   const { name, from, to } = trial;
+  const reassess = p.plan?.queue.some(item => item.name === name && item.action === 'reassess');
   return {
     runId, findingId: `telemetry-${name}`, revision: from,
-    evidenceIds: ['sonar-main', 'regression', 'worker-readings'],
+    evidenceIds: ['sonar-main', 'regression', 'worker-readings', ...(reassess ? ['prior-rejection'] : [])],
     pin: { name, from, choices: [to] },
     evidence: JSON.stringify({
       stage: 'baseline', sonar: p.signal,
+      ...(reassess && { reviewQuestion: 'A prior comparison with matching evidence was rejected. What fresh counterevidence, if any, shows a new benefit? Reassess the tests and current readings independently.' }),
       scope: 'Local telemetry display. The comparison ran identical regression files on both releases, identified by trial.testHash. Only propose a local copy if the new pin fixes a failure without losing passing behavior. SonarQube main governs the project. A merge needs a separate candidate analysis.',
       trial, samples: p.samples, telemetryFailures: p.failures[name],
       constraint: reviewConstraint(p.signal, name) || 'No matching open findings',
@@ -89,9 +139,18 @@ export async function confirmReview(folder: string, job: PackageReview) {
   job.confirmed = true;
 }
 
-export async function verifyPortfolio(p: Portfolio, runId: string, folder: string, done: boolean) {
+export async function verifyPortfolio(p: Portfolio, runId: string, folder: string, done: boolean, previous?: PreviousShift) {
   if (!validSignal(p.signal)) throw new Error('Missing project evidence');
-  const queue = priorityQueue(p.signal);
+  if (p.plan) {
+    const { samples, failures } = p.plan;
+    for (const name of priorityQueue(p.signal)) {
+      const { before, after } = failures[name];
+      if (!Number.isSafeInteger(before) || before < 0 || before > samples || after !== 0) throw new Error('Invalid readings');
+    }
+    const expected = await planReviews({ ...p, samples, failures }, previous);
+    if (!isDeepStrictEqual(p.plan, expected)) throw new Error('Invalid review plan');
+  }
+  const queue = p.plan?.queue.map(item => item.name) ?? [];
   if (p.reviews.length > queue.length || (done && !portfolioComplete(p))) throw new Error('Incomplete review queue');
   for (const [i, job] of p.reviews.entries()) {
     const { trial, handoff } = job;

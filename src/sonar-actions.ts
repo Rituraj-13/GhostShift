@@ -1,5 +1,6 @@
 import { readCloudGate } from './cloud-gate.ts';
 import { isRecord } from './model.ts';
+import { publicJson } from './recovery.ts';
 import type { QualityReport } from './quality.ts';
 
 type Finding = { rule: string; file: string; line?: number; severity: string };
@@ -31,10 +32,9 @@ function approvedAnalysis(quality: QualityReport) {
 }
 
 function boundedCloud(request: typeof fetch): typeof fetch {
-  const signal = AbortSignal.timeout(15_000);
   return async (input, options) => {
-    const response = await request(input, { ...options, signal });
-    if (response.status !== 200 || response.redirected || !response.body) throw new Error('Cloud request failed');
+    const response = await request(input, options);
+    if (response.status !== 200 || response.redirected || !response.body) return response;
     let bytes = 0;
     const chunks: Uint8Array[] = [];
     for await (const chunk of response.body) {
@@ -57,8 +57,7 @@ async function unresolved(read: typeof fetch): Promise<unknown[]> {
   }).toString();
   let body: unknown;
   try {
-    const response = await read(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store' });
-    body = await response.json();
+    body = await publicJson(read, url);
   } catch {
     throw new Error('Could not read SonarQube issues');
   }

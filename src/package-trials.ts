@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFi
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, promisify } from 'node:util';
+import { examples, trackedExample } from './examples.ts';
 import { projectPaths } from './local.ts';
 import { isRecord } from './model.ts';
 import { privateDirectory as ensureStateDirectory } from './workflow.ts';
@@ -23,16 +24,16 @@ const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 // Each release digest covers its lock entry, metadata, entry point and license, in order.
 const fixtures = {
   bytes: {
-    app: 'ghostshift-memory-readings', license: 'LICENSE',
+    license: 'LICENSE',
     testHash: '877ecb04b3c7a25ec645cccdd779c8f2d01452858b43aeea60e5dfc2672b8014',
-    from: { version: '3.0.0', digest: '42e081c74b22526f1ebff30f90fbf8497acb7a528fa9e29c311f0c45313dc6e9' },
+    from: { version: examples.bytes.baseline, digest: '42e081c74b22526f1ebff30f90fbf8497acb7a528fa9e29c311f0c45313dc6e9' },
     to: { version: '3.1.2', digest: '6bbb3f0ffc10c474adf05b38a45723f5d87e4ea7388d69c31af542ec97ae4307' },
   },
   ms: {
-    app: 'ghostshift-offsets', license: 'license.md',
+    license: 'license.md',
     testHash: '7396cf7d3c8fca20c24349b1a2272e0ed7fc3931d532cd49a83e85e4e722ea21',
-    from: { version: '2.0.0', digest: '9100831bf2b263d21c34adc79910b0e498528d601403ea9ae1e61152a75604ad' },
-    to: { version: '2.1.3', digest: '9c6b56fb12e6407299ab9a0a952e5a9fa5e6d29478fcfb77cd9a9b54b1cc06ba' },
+    from: { version: examples.ms.baseline, digest: '9100831bf2b263d21c34adc79910b0e498528d601403ea9ae1e61152a75604ad' },
+    to: { version: examples.ms.verified, digest: '9c6b56fb12e6407299ab9a0a952e5a9fa5e6d29478fcfb77cd9a9b54b1cc06ba' },
   },
 };
 
@@ -69,11 +70,7 @@ async function snapshot(name: TrialPackage, pin: { version: string; digest: stri
 async function measure(stage: string, name: TrialPackage, side: 'from' | 'to', regression: string) {
   const pin = fixtures[name][side];
   const { files, locked } = await snapshot(name, pin);
-  const app = JSON.parse(await readRegular(join(root, 'examples', name, 'package.json')));
-  if (!isDeepStrictEqual(app, {
-    name: fixtures[name].app, version: '1.0.0', private: true, type: 'module',
-    scripts: { test: 'node regression.mjs' }, dependencies: { [name]: fixtures[name].from.version },
-  })) throw new Error('Unexpected example manifest');
+  const app = trackedExample(name, await readRegular(join(root, 'examples', name, 'package.json')));
   app.dependencies[name] = pin.version;
   const { name: appName, version, dependencies } = app;
   files['package.json'] = json(app);

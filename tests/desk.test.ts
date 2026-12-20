@@ -28,6 +28,16 @@ test('only a running desk refreshes, with an explicit mode, timestamp and pendin
   }
 });
 
+test('the desk and morning review explain the adaptive order using the planning interval', () => {
+  const planned = { ...desk, plan: { samples: 20, queue: [
+    { name: 'bytes', action: 'reassess', reason: 'Confirmed previous rejection <unchanged>' },
+  ] } };
+  assert.match(renderDesk(planned), /Review order after 20 readings/);
+  assert.match(renderDesk(planned), /reassess bytes/);
+  assert.doesNotMatch(renderDesk(planned), /<unchanged>/);
+  assert.match(renderReview(planned), /Confirmed previous rejection/);
+});
+
 const active: Desk = {
   ...desk, mode: 'live', seconds: 21600, completed: 10, calls: 4, maxCalls: 10,
   peakRssBytes: 80 * 1024 * 1024, retained: 0, note: 'Candidate workload in progress.',

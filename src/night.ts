@@ -113,7 +113,7 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
   }
   try {
     record('start', { pid: process.pid, node: process.version, revision: signal.revision, gate: 'OK',
-      analysisId: signal.analysisId, findings: signal.total, action: signal.action, order: priorityQueue(signal),
+      analysisId: signal.analysisId, findings: signal.total, action: signal.action, initialOrder: priorityQueue(signal),
       maxCalls: desk.maxCalls, seconds: desk.seconds });
     console.log(`runs/${runId}/dashboard.html`);
     if (!resume) publishView(directory, desk);

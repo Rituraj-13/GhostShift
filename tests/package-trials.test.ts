@@ -53,12 +53,14 @@ test('application saves both isolated releases with matching locks, unchanged te
   await applyPackage(folder, trial, edit);
   const { root } = projectPaths();
   const manifest = await readFile(new URL('examples/ms/package.json', root), 'utf8');
+  const tracked = JSON.parse(manifest).dependencies.ms;
+  assert.ok(['2.0.0', '2.1.3'].includes(tracked));
   const lock = JSON.parse(await readFile(new URL('package-lock.json', root), 'utf8'));
   for (const version of ['2.0.0', '2.1.3']) {
     const dir = join(folder, 'ms', version);
     assert.equal((await stat(dir)).mode & 0o777, 0o700);
     assert.equal((await stat(join(dir, 'package.json'))).mode & 0o777, 0o600);
-    assert.equal(await readFile(join(dir, 'package.json'), 'utf8'), manifest.replace('2.0.0', version));
+    assert.equal(await readFile(join(dir, 'package.json'), 'utf8'), manifest.replace(tracked, version));
     const file = await readFile(join(dir, 'regression.mjs'));
     assert.equal(createHash('sha256').update(file).digest('hex'), trial.testHash);
     const local = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'));
@@ -126,6 +128,14 @@ test('an altered example or changed installed code cannot supply a new compariso
   const copy = await import(pathToFileURL(join(dir, 'src/package-trials.ts')).href);
   const app = join(dir, 'examples/ms/package.json');
   const manifest = JSON.parse(await readFile(app, 'utf8'));
+  const expected = await comparePackage('ms');
+  for (const pin of ['2.0.0', '2.1.3', '^2.1.3', '2.1.2']) {
+    manifest.dependencies.ms = pin;
+    await writeFile(app, JSON.stringify(manifest));
+    if (pin === '2.0.0' || pin === '2.1.3') assert.deepEqual(await copy.comparePackage('ms'), expected);
+    else await assert.rejects(copy.comparePackage('ms'), /Unexpected example manifest/);
+  }
+  manifest.dependencies.ms = '2.1.3';
   manifest.scripts.postinstall = 'echo unexpected';
   await writeFile(app, JSON.stringify(manifest));
   await assert.rejects(copy.comparePackage('ms'), /Unexpected example manifest/);

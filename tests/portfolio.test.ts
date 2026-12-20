@@ -3,7 +3,7 @@ import test from 'node:test';
 import { checkPulse } from '../src/telemetry.ts';
 import { findingsFor, priorityQueue, reviewConstraint } from '../src/routing.ts';
 import type { SonarSignal } from '../src/sonar-actions.ts';
-import { investigatePackage, milestone, newPortfolio } from '../src/portfolio.ts';
+import { confirmReview, investigatePackage, milestone, newPortfolio, planReviews, verifyPortfolio } from '../src/portfolio.ts';
 
 const signal: SonarSignal = { revision: 'a'.repeat(40), analysisId: 'current', total: 0, items: [],
   action: 'proceed', reason: 'No unresolved issues on main' };
@@ -51,4 +51,87 @@ test('a cancelled review cannot dispatch a proposal even if a comparison just st
   controller.abort();
   await assert.rejects(result, { name: 'AbortError' });
   assert.equal(calls, 0);
+});
+
+test('worker evidence breaks ties while open findings keep priority', async () => {
+  const p = newPortfolio(signal);
+  p.samples = 20;
+  p.failures.bytes.before = 6;
+  p.failures.ms.before = 2;
+  const plan = await planReviews(p);
+  assert.deepEqual(plan.queue.map(({ name, delta }) => [name, delta]), [['bytes', 6], ['ms', 2]]);
+  assert.match(plan.queue[0].reason, /6/);
+  const issue = { rule: 'typescript:S1234', file: 'examples/ms/regression.mjs', severity: 'MINOR' };
+  p.signal = { ...signal, action: 'prioritize', reason: 'Review unresolved issues on main first', total: 1, items: [issue] };
+  assert.equal((await planReviews(p)).queue[0].name, 'ms');
+});
+
+test('only an unchanged confirmed rejection changes the next investigator task', async () => {
+  const prior = newPortfolio(signal);
+  prior.samples = 20;
+  prior.failures.bytes.before = 3;
+  prior.plan = await planReviews(prior);
+  const job = await investigatePackage(prior, 'previous', '.', 'bytes');
+  prior.reviews.push(job);
+  const previous = { runId: '65fcdeec-9bdd-40fc-98f9-ba31282c81c3', portfolio: prior };
+  const current = newPortfolio(signal);
+  current.samples = 20;
+  current.failures.bytes.before = 3;
+  assert.equal((await planReviews(current)).queue[0].name, 'bytes');
+  const decide = async () => (await planReviews(current, previous)).queue.find(item => item.name === 'bytes')!;
+  assert.equal((await decide()).action, 'investigate');
+  await confirmReview('.', job);
+  job.handoff.justification = 'unsafe saved prose';
+  current.plan = await planReviews(current, previous);
+  assert.equal(current.plan.queue[1].name, 'bytes');
+  assert.equal(current.plan.queue[1].action, 'reassess');
+  assert.equal(current.plan.queue[1].previousRunId, previous.runId);
+  await verifyPortfolio(current, 'new', '.', false, previous);
+  await assert.rejects(verifyPortfolio(current, 'new', '.', false), /Invalid review plan/);
+  let prompt = '';
+  const review = await investigatePackage(current, 'new', '.', 'bytes', async input => {
+    prompt = input;
+    return JSON.stringify({ ...job.handoff, runId: 'new', evidenceIds: [...job.handoff.evidenceIds, 'prior-rejection'] });
+  });
+  assert.equal(review.status, 'rejected');
+  assert.match(prompt, /counterevidence/i);
+  assert.doesNotMatch(prompt, /unsafe saved prose/);
+  current.failures.bytes.before = 1;
+  assert.equal((await decide()).action, 'investigate');
+  current.failures.bytes.before = 3;
+  current.signal = { ...signal, revision: 'b'.repeat(40) };
+  assert.equal((await decide()).action, 'investigate');
+  current.signal = { ...signal, analysisId: 'different' };
+  assert.equal((await decide()).action, 'investigate');
+  const issue = { rule: 'typescript:S1234', file: 'examples/bytes/regression.mjs', severity: 'MINOR' };
+  current.signal = { ...signal, action: 'prioritize', reason: 'Review unresolved issues on main first', total: 1, items: [issue] };
+  assert.equal((await decide()).action, 'investigate');
+  current.signal = signal;
+  const original = job.trial;
+  for (const change of [{ from: '1.0.0' }, { to: '4.0.0' }, { testHash: 'changed' }, { cases: [] }]) {
+    job.trial = { ...original, ...change };
+    assert.equal((await decide()).action, 'investigate');
+  }
+  job.trial = original;
+  for (const status of ['held', 'accepted'] as const) {
+    job.status = status;
+    assert.equal((await decide()).action, 'investigate');
+  }
+});
+
+test('recovery rejects a reordered plan, invalid readings or a missing rejection source', async () => {
+  const p = newPortfolio(signal);
+  p.samples = 20;
+  p.failures.ms.before = 20;
+  p.plan = await planReviews(p);
+  const restore = () => verifyPortfolio(p, 'test', '.', false);
+  await restore();
+  p.plan.queue.reverse();
+  await assert.rejects(restore, /Invalid review plan/);
+  p.plan.queue.reverse();
+  p.plan.failures.ms.before = 21;
+  await assert.rejects(restore, /Invalid readings/);
+  p.plan.failures.ms.before = 20;
+  p.plan.queue[1].action = 'reassess';
+  await assert.rejects(restore, /Invalid review plan/);
 });

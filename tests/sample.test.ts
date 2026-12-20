@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { trackedExample } from '../src/examples.ts';
 import { projectPaths } from '../src/local.ts';
 import { verifySample, previewSamples } from '../src/sample.ts';
 
@@ -27,7 +28,9 @@ test('pre-proposal tests leave only the original copy and agree with the authori
 test('only 7.0.6 cleans up all four queue paths with the unchanged regression', async t => {
   const folder = await fixture(t);
   const { root } = projectPaths();
-  const baseline = await readFile(new URL('examples/queue/package.json', root), 'utf8');
+  const tracked = await readFile(new URL('examples/queue/package.json', root), 'utf8');
+  const pin = JSON.parse(tracked).dependencies['p-map'];
+  assert.ok(['7.0.2', '7.0.6'].includes(pin));
   const regression = await readFile(new URL('examples/queue/regression.mjs', root));
   const testHash = createHash('sha256').update(regression).digest('hex');
   const lock = JSON.parse(await readFile(new URL('package-lock.json', root), 'utf8'));
@@ -40,7 +43,7 @@ test('only 7.0.6 cleans up all four queue paths with the unchanged regression', 
     const result = await verifySample(folder, version);
     const dir = join(folder, version);
     const manifest = await readFile(join(dir, 'package.json'), 'utf8');
-    assert.equal(manifest, baseline.replace('7.0.2', version));
+    assert.equal(manifest, tracked.replace(pin, version));
     assert.deepEqual(result, {
       version, retained, functional: true, clean: version === '7.0.6', testHash,
       manifestHash: createHash('sha256').update(manifest).digest('hex'),
@@ -52,6 +55,23 @@ test('only 7.0.6 cleans up all four queue paths with the unchanged regression', 
     assert.equal(entry.version, version);
     assert.equal(entry.integrity, lock.packages['node_modules/pmap-' + version.replaceAll('.', '')].integrity);
   }
+});
+
+test('only the original and verified queue manifests can supply calibration inputs', async () => {
+  const raw = await readFile(new URL('examples/queue/package.json', projectPaths().root), 'utf8');
+  const app = JSON.parse(raw);
+  for (const pin of ['7.0.2', '7.0.6']) {
+    app.dependencies['p-map'] = pin;
+    assert.deepEqual(trackedExample('p-map', JSON.stringify(app)), app);
+  }
+  const verify = () => trackedExample('p-map', JSON.stringify(app));
+  for (const pin of ['7.0.3', '7.0.5', '^7.0.6']) {
+    app.dependencies['p-map'] = pin;
+    assert.throws(verify, /Unexpected example manifest/);
+  }
+  app.dependencies['p-map'] = '7.0.6';
+  app.scripts.postinstall = 'echo unexpected';
+  assert.throws(verify, /Unexpected example manifest/);
 });
 
 test('sample rejects unknown pins, symlinks and changed copies on resume', async t => {

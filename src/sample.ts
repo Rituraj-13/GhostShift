@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { trackedExample } from './examples.ts';
 import { projectPaths } from './local.ts';
 import { isRecord, versions } from './model.ts';
 
@@ -30,7 +31,7 @@ async function sampleFiles(version: string): Promise<Record<string, string>> {
   const root = fileURLToPath(projectPaths().root);
   const example = join(root, 'examples/queue');
   const alias = `node_modules/pmap-${id}`;
-  const manifest = JSON.parse(await readRegular(join(example, 'package.json')));
+  const manifest = trackedExample('p-map', await readRegular(join(example, 'package.json')));
   manifest.dependencies['p-map'] = version;
   const lock = JSON.parse(await readRegular(join(root, 'package-lock.json')));
   const { name, ...entry } = lock.packages[alias];

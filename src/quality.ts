@@ -4,6 +4,7 @@ import { readCloudGate, type CloudGate } from './cloud-gate.ts';
 import { projectPaths } from './local.ts';
 import { isRecord } from './model.ts';
 import { vortex } from './tirion.ts';
+import { publicJson } from './recovery.ts';
 
 const root = fileURLToPath(projectPaths().root);
 const repository = 'Rituraj-13/GhostShift';
@@ -37,12 +38,9 @@ function gitId(value: unknown) {
 }
 
 export async function publicMain(request: typeof fetch = fetch) {
-  const response = await request(`https://api.github.com/repos/${repository}/commits/main`, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'GhostShift' },
-    redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok || response.redirected) throw new Error('GitHub main is unavailable');
-  const body: unknown = await response.json();
+  const body = await publicJson(request, `https://api.github.com/repos/${repository}/commits/main`, {
+    Accept: 'application/vnd.github+json', 'User-Agent': 'GhostShift',
+  }).catch(() => { throw new Error('GitHub main is unavailable'); });
   if (!isRecord(body) || !isRecord(body.commit) || !isRecord(body.commit.tree)) throw new Error('Invalid GitHub commit');
   return { revision: gitId(body.sha), tree: gitId(body.commit.tree.sha) };
 }

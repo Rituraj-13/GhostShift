@@ -14,9 +14,9 @@ import { checkSample, previewSamples, verifySample } from './sample.ts';
 import { runEndurance, verifyEndurance, type Endurance, type EnduranceProgress } from './endurance.ts';
 import { complete, vortex } from './tirion.ts';
 import { privateDirectory, runCalibration, validRunId } from './workflow.ts';
-import { confirmReview, investigatePackage, measurePulse, milestone, newPortfolio,
+import { confirmReview, investigatePackage, measurePulse, milestone, newPortfolio, planReviews,
   portfolioComplete, verifyPortfolio, type Portfolio } from './portfolio.ts';
-import { priorityQueue, reviewConstraint } from './routing.ts';
+import { reviewConstraint } from './routing.ts';
 import type { SonarSignal } from './sonar-actions.ts';
 
 const root = fileURLToPath(projectPaths().root);
@@ -216,16 +216,54 @@ async function atomic(path: string, text: string) {
   } finally { await unlink(temp).catch(() => {}); }
 }
 
-async function restore(path: string, runId: string, mode: Mode): Promise<State> {
+async function readPrivate(path: string, maxBytes: number) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  let envelope;
   try {
     const info = await file.stat();
-    requireEvidence(info.isFile() && info.nlink === 1 && info.uid === process.getuid!() && !(info.mode & 0o077) && info.size <= limit);
-    envelope = JSON.parse(await file.readFile('utf8'));
+    requireEvidence(info.isFile() && info.nlink === 1 && info.uid === process.getuid!() && !(info.mode & 0o077) && info.size <= maxBytes);
+    return await file.readFile('utf8');
   } finally { await file.close(); }
+}
+
+async function readState(path: string): Promise<State> {
+  const envelope = JSON.parse(await readPrivate(path, limit));
   requireEvidence(typeof envelope.payload === 'string' && envelope.sha256 === digest(envelope.payload));
-  const state: State = JSON.parse(envelope.payload);
+  return JSON.parse(envelope.payload);
+}
+
+function memoryPath(d: Decision) {
+  const revision = d.portfolio!.signal.revision;
+  requireEvidence(/^[a-f0-9]{40}$/u.test(revision));
+  return join(root, '.ghostshift', 'shifts', `latest-${d.mode}-${d.seconds}-${revision}`);
+}
+
+// The index is only a hint. On recovery use the original source, even if a
+// newer run has since completed. No historical text goes into a model prompt.
+export async function previousShift(d: Decision, pinned?: string) {
+  try {
+    const runId = pinned ?? await readPrivate(memoryPath(d), 36);
+    requireEvidence(validRunId(runId) && runId !== d.runId);
+    const folder = join(root, '.ghostshift', 'shifts', runId);
+    await privateDirectory(folder, false);
+    const state = await readState(join(folder, 'state.json'));
+    const prior = state.decision;
+    requireEvidence(prior.schema === 1 && prior.runId === runId && prior.mode === d.mode
+      && prior.seconds === d.seconds && prior.maxCalls === d.maxCalls && prior.calls === prior.maxCalls
+      && prior.status === 'verified' && state.checkpoint?.phase === 'finished' && !state.pending
+      && prior.endurance?.seconds === d.seconds && prior.portfolio && prior.portfolio.samples === d.seconds
+      && prior.portfolio.plan?.samples === d.seconds! / 3 && portfolioComplete(prior.portfolio)
+      && same(prior.portfolio.signal, d.portfolio?.signal) && prior.receipts.length === prior.calls
+      && (d.mode === 'offline' || [...reviews, 'ms', 'bytes'].every(stage =>
+        prior.receipts.some(r => r.stage === stage && r.requests === 1)))
+      && state.identity === await identity(runId, d.mode, d.maxCalls, d.seconds));
+    return { runId, portfolio: prior.portfolio };
+  } catch {
+    return undefined;
+  }
+}
+
+async function restore(path: string, runId: string, mode: Mode): Promise<State> {
+  const state = await readState(path);
   const d = state.decision;
   const stages = stageList(d.seconds);
   requireEvidence(d.schema === 1 && d.runId === runId && d.mode === mode && d.productionBlocked && d.reviewBlocked
@@ -282,7 +320,10 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
         item.version === pins[index + 1] && item.testHash === d.baseline?.testHash && item.functional));
       if (d.candidate) requireEvidence(same(d.candidate, d.previews.find(item => item.version === d.candidate?.version)));
     }
-    await verifyPortfolio(d.portfolio, runId, join(root, '.ghostshift', 'shifts', runId), !!d.endurance);
+    const source = d.portfolio.plan?.queue.find(item => item.previousRunId)?.previousRunId;
+    const previous = source ? await previousShift(d, source) : undefined;
+    requireEvidence(!d.portfolio.plan || d.portfolio.plan.samples === d.seconds! / 3);
+    await verifyPortfolio(d.portfolio, runId, join(root, '.ghostshift', 'shifts', runId), !!d.endurance, previous);
     if (d.candidate) requireEvidence(d.handoffs[1].edit?.to === d.candidate.version);
   }
   return state;
@@ -330,7 +371,7 @@ function provider(state: State, stage: string, folder: string, save: () => Promi
 
 type Checkpoint = () => Promise<void>;
 
-async function runScheduledReview(state: State, folder: string, monitor: Monitor, save: Checkpoint, slot: number, signal: AbortSignal) {
+async function runScheduledReview(state: State, folder: string, monitor: Monitor, save: Checkpoint, slot: number, signal: AbortSignal, snapshot?: Portfolio) {
   signal.throwIfAborted();
   const d = state.decision;
   const p = d.portfolio!;
@@ -342,7 +383,14 @@ async function runScheduledReview(state: State, folder: string, monitor: Monitor
   }
   if (slot === 1 || slot === 6) return;
   const index = slot < 4 ? 0 : 1;
-  const name = priorityQueue(p.signal)[index];
+  if (!p.plan) {
+    requireEvidence(slot === 2 && snapshot);
+    p.plan = await planReviews(snapshot, await previousShift(d));
+    signal.throwIfAborted();
+    await save();
+    report('plan', p.plan.queue.map(item => `${item.action} ${item.name} · ${item.reason}`).join(' → '));
+  }
+  const name = p.plan.queue[index].name;
   const existing = p.reviews[index];
   if (slot % 2 === 0) {
     if (existing) return;
@@ -370,7 +418,8 @@ async function supervisedEndurance(state: State, folder: string, monitor: Monito
   const seconds = d.seconds!;
   const out = join(root, 'runs', d.runId);
   // A recovered shift keeps finished reviews, never the previous worker's clock.
-  Object.assign(p, { ...newPortfolio(p.signal), reviews: p.reviews });
+  const { samples, failures } = newPortfolio(p.signal);
+  Object.assign(p, { samples, failures });
   let scheduled = Promise.resolve();
   const controller = new AbortController();
   const { signal } = controller;
@@ -382,7 +431,8 @@ async function supervisedEndurance(state: State, folder: string, monitor: Monito
     if (!slot) return;
     // A network lookup or model turn may take longer than the batch watchdog.
     // Serialize those jobs off the reader and join them before final verification.
-    scheduled = scheduled.then(() => runScheduledReview(state, folder, monitor, save, slot, signal))
+    const snapshot = slot === 2 && !p.plan ? structuredClone(p) : undefined;
+    scheduled = scheduled.then(() => runScheduledReview(state, folder, monitor, save, slot, signal, snapshot))
       .catch(() => { controller.abort(); });
   }
   let result: Endurance;
@@ -542,11 +592,15 @@ async function runShift(options: Options, runId: string, launch: Launch, monitor
       await atomic(join(out, 'events.jsonl'), d.events.map(event => JSON.stringify({ runId, mode, ...event }) + '\n').join(''));
     };
     await save();
+    const wasVerified = d.status === 'verified';
     await runStages(state, folder, launch, save, monitor);
     await save();
     await atomic(join(out, 'decision.json'), JSON.stringify(d, null, 2) + '\n');
     await atomic(join(out, 'report.html'), renderReport(d));
     await atomic(join(out, 'report.md'), renderMarkdown(d));
+    if (monitor && !wasVerified && d.status === 'verified' && portfolioComplete(d.portfolio!)) {
+      await atomic(memoryPath(d), runId);
+    }
     return d;
   } finally { await lock.close(); }
 }

@@ -25,6 +25,7 @@ export interface Desk {
   restored: number;
   note: string;
   patch?: boolean;
+  plan?: { samples: number; queue: { name: string; action: string; reason: string }[] };
   recoveryLog?: string;
 }
 
@@ -127,6 +128,8 @@ function totals(d: Desk) {
 }
 
 function decisions(d: Desk) {
+  const plan = d.plan ? `<h3>Review order after ${count(d.plan.samples)} readings</h3>
+    <ol>${d.plan.queue.map(row => `<li><b>${escape(row.action)} ${escape(row.name)}</b> · ${escape(row.reason)}</li>`).join('')}</ol>` : '';
   const result = (ok: boolean) => `<td class="${ok ? 'accepted' : 'rejected'}">${pass(ok)}</td>`;
   const rows = d.changes.map(c => `<article>
     <h3>${escape(c.name)} <code>${escape(c.from)} <span>→</span> ${escape(c.to)}</code>
@@ -138,7 +141,7 @@ function decisions(d: Desk) {
     </table>` : '<p class="missing">No test results recorded.</p>'}
   </article>`).join('');
   return `<section class="decisions"><h2>Dependency review <small>${plural(d.changes.length, 'change')}</small></h2>
-    <p>${scope}</p>${rows || '<p>No proposals recorded yet.</p>'}
+    <p>${scope}</p>${plan}${rows || '<p>No proposals recorded yet.</p>'}
   </section>`;
 }
 
@@ -376,6 +379,8 @@ export function renderReview(d: Desk): string {
     d.state === 'running' ? 'Pending final verification. ' + scope : scope, '',
     '## Dependency review', '',
   ];
+  if (d.plan) lines.push(`Review order after ${count(d.plan.samples)} readings`, '',
+    ...d.plan.queue.map((row, i) => `${i + 1}. **${text(row.action)} ${text(row.name)}** · ${text(row.reason)}`), '');
   if (!d.changes.length) lines.push('No proposals recorded yet.', '');
   for (const c of d.changes) {
     lines.push(`### ${text(c.name)} ${text(c.from)} → ${text(c.to)} · ${c.status}`, '', text(c.reason), '');
