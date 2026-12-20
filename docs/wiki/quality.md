@@ -39,3 +39,7 @@ The [preflight](../../src/preflight.ts) pinned the public GhostShift project in 
 ## 2026-12-20 · Issue triage
 
 In `GhostShift@908814a40454`, the [Cloud reader](../../src/sonar-actions.ts) checked the main analysis on each side of an unresolved-issue query. [Routing](../../src/routing.ts) ordered the review queue by applicable finding count and held affected edits. The preflight observed zero open issues and analysis `71b5c9e6-c3c9-4a4d-9ed0-0d26551791c2` passed all five conditions. Nonempty finding cases were exercised with [test data](../../tests/sonar-actions.test.ts). The main gate supplied project evidence only. Review of a candidate still required its own analysis.
+
+## 2026-12-20 · Diagnostic revision
+
+The [live diagnostic](night-shift.md#2026-12-20--verified-live-diagnostic) used public `GhostShift@79267531afe1`. SonarQube analysis `dce598c5-5a2a-46aa-b949-83c3d2eb3815` passed all five conditions and ignored none. GitHub reported success on that revision. The unresolved-issue query returned zero and the agents continued. Vortex stayed disabled. A candidate still needed its own quality result before publication or merge.

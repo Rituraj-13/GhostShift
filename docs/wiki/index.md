@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-20 · Six live handoffs
+
+The [live diagnostic](night-shift.md#2026-12-20--verified-live-diagnostic) on [GhostShift@79267531afe1](https://github.com/Rituraj-13/GhostShift/commit/79267531afe10ae448682a26f22ce1795ea8c3f1) completed six Tirion handoffs, recommended two local changes and rejected three alternatives. Its one-minute workload remained separate from the official attempt.
+
 ## 2026-12-20 · Three applications
 
 The [expanded review](maintenance.md#2026-12-20--three-applications) in [GhostShift@908814a40454](https://github.com/Rituraj-13/GhostShift/commit/908814a40454ca687e94db0d58876b1c830aaddd) added two package comparisons, [issue triage](quality.md#2026-12-20--issue-triage), a dashboard and a local manifest diff. The [recovery test](verification.md#2026-12-20--interrupted-package-comparison) kept an accepted review across a restart. The [diagnostic notes](night-shift.md#2026-12-20--model-backed-diagnostics) recorded why an agent declined to propose a change.

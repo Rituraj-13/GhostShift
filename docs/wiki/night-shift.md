@@ -51,3 +51,9 @@ The owner requested preparation only. The [launch guide](../../README.md#prepare
 The [expanded workflow](maintenance.md#2026-12-20--three-applications) in `GhostShift@908814a40454` superseded the four-handoff rehearsal for overnight preparation. One short live diagnostic stopped when Tirion reported a provider error. On the next attempt, the Investigator received the release matrix and asked for the isolated queue regression and its test identity before proposing an upgrade. Both attempts stopped without accepting a candidate. The team decided to measure every release in a disposable preview and repeat the regression on the authorized copy.
 
 The official six-hour attempt remained deferred. The [offline recovery](verification.md#2026-12-20--interrupted-package-comparison) and short model calls provided separate evidence.
+
+## 2026-12-20 · Verified live diagnostic
+
+The [pre-proposal regression](maintenance.md#2026-12-20--before-and-after-the-proposal) in `GhostShift@79267531afe1` resolved the missing-evidence problem recorded above. All 105 tests passed. The live diagnostic completed in about 110 seconds including the model requests and a 60,002 ms workload. Each of the six Tirion requests recorded a single provider attempt. The running dashboard refreshed automatically during the test. Both desktop and mobile layouts showed the final decision and linked evidence.
+
+The [Cloud check](quality.md#2026-12-20--diagnostic-revision) applied only to the public revision. The timeline, decision records and local changes remained private. The [separate recovery test](verification.md#2026-12-20--interrupted-package-comparison) and this short diagnostic supplied no six-hour result. The owner deferred that attempt.

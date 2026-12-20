@@ -14,6 +14,16 @@ GhostShift runs three Omega agents through an overnight dependency review. Tirio
 
 [Run the full workflow](#prepare-an-uninterrupted-night-shift) · [Queue diagnostic](docs/morning-brief.png) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
 
+## What the agents found
+
+The [December 20 live diagnostic](docs/wiki/night-shift.md#2026-12-20--verified-live-diagnostic) used six Tirion requests and one minute of real workload. Of five proposed upgrades, **two qualified for local review**.
+
+- **Try p-map 7.0.6.** It cleared all four listener checks. Both smaller upgrades still retained callbacks when jobs were cancelled before submission. The sustained check found zero added listeners after each of 60 batches.
+- **Try ms 2.1.3.** The installed version missed 59 signed offsets in 60 measured readings. The proposed release parsed all 60.
+- **Keep bytes 3.0.0.** Both versions passed all four regression checks and displayed every measured memory value correctly. The newer pin added no demonstrated value.
+
+The exported manifest diff applied cleanly in a dry run. The sample applications remain at their baseline pins so the test can be repeated. A full six-hour attempt requires its own uninterrupted log.
+
 ## Quickstart
 
 Use Linux, Node.js 24.x, npm, a writable local filesystem and util-linux `/usr/bin/flock`. The reference run used Ubuntu 26.04 LTS. Run these commands from the project root.
