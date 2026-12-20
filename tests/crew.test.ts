@@ -114,7 +114,11 @@ test('the investigator must return a scoped pin edit or explicitly decline', asy
   const c = { ...context('baseline'), pin };
   const edit = { package: pin.name, from: pin.from, to: pin.choices[0] };
   const propose = (action: string, value: unknown) => invokeAgent('investigator', c,
-    async () => reply('investigator', c, action, { edit: value }));
+    async prompt => {
+      assert.match(prompt, /proposal for independent testing/);
+      assert.match(prompt, /fresh repeat follows authorization/);
+      return reply('investigator', c, action, { edit: value });
+    });
   assert.deepEqual((await propose('challenge', edit)).edit, edit);
   assert.equal((await propose('stop', null)).edit, null);
   for (const bad of [undefined, null, { ...edit, to: 'latest' }, { ...edit, package: 'bytes' },

@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-20 · Preflight and agent decisions
+
+[GhostShift@22b93b8d7d43](https://github.com/Rituraj-13/GhostShift/commit/22b93b8d7d434c5e0be327be0b07a4af35638f9a) passed the unchanged [quality gate](quality.md#2026-12-20--quality-recheck) and a three-role rollout review. A separate [queue diagnostic](night-shift.md#2026-12-20--proposal-stage) exposed ambiguity about when the independent trial should occur.
+
 ## 2026-12-20 · Repository review
 
 [GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) added a separate [repository command](maintenance.md#2026-12-20--repository-discovery), [adaptive planning](verification.md#2026-12-20--review-memory), and [candidate verification](quality.md#2026-12-20--draft-review). The [release selection test](development.md#2026-12-20--release-selection) used all three Omega roles with Tirion.

@@ -136,18 +136,25 @@ function pinRequest(d: Decision, stage: Review) {
     ? { pin: { name: 'p-map', from: baseline, choices: pins.slice(1) } } : {};
 }
 
+const reviewScope: Record<Review, string> = {
+  observe: 'Identify a reproducible queue behavior after drain. Decide whether it warrants investigation.',
+  investigate: 'Compare the measured previews against baseline and the control matrix. Nominate the earliest supported release for a new independent trial on a copy. This is the proposal stage.',
+  authorize: 'Independently challenge the proposed edit against the controls and previews. Decide whether to authorize the host to run a new local trial.',
+  verify: 'Evaluate the completed independent trial against the original measurements, unchanged test and all applicable constraints. Hold on any missing or conflicting verification evidence.',
+};
+
 async function contextFor(d: Decision, stage: Review): Promise<Context> {
   const cases = d.matrix.filter(row => stage !== 'observe' || row.version === baseline)
     .map(({ version, scenario, observed, classification }) => ({ version, scenario, observed, classification }));
   const example = (name: string) => readFile(join(root, 'examples', 'queue', name), 'utf8');
   const evidence = {
     stage: stage === 'verify' ? 'candidate' : 'baseline',
-    scope: 'Local queue example only. Assess whether the lowest tested newer p-map passing all four cases can safely replace the baseline pin.',
+    scope: reviewScope[stage], step: stage,
     measurement: 'Added abort listeners after drain, 1000 calls per trial. Shared signal except active_abort (last fresh signal). Queue counts follow case order, one operation each.',
     order: scenarios, cases, baseline: d.baseline, handoffs: d.handoffs,
     ...(d.portfolio && { sonarMain: d.portfolio.signal,
       queuePreviews: d.previews,
-      scopeOfChange: 'Each preview used a separate disposable queue copy and the same regression as baseline. Compare testHash, functional results and retained counts. The authorized pin must pass a fresh repeat. This decision covers only local testing. Main is the project gate. A merge requires separate candidate analysis.',
+      scopeOfChange: 'Each preview used a separate disposable queue copy and the same regression as baseline. Compare testHash, functional results and retained counts. Only after a proposal and authorization does the host run the independent repeat required for final verification. Main is the project gate. A merge requires separate candidate analysis.',
       ...(stage === 'verify' && { telemetry: d.portfolio.failures,
         reviews: d.portfolio.reviews.map(({ trial, status, reason, confirmed }) => ({ trial, status, reason, confirmed })) }),
     }),

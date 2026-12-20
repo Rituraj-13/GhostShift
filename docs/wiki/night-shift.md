@@ -61,3 +61,7 @@ The [Cloud check](quality.md#2026-12-20--diagnostic-revision) applied only to th
 ## 2026-12-20 · Additional preparation
 
 On [GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) the owner reserved the continuous attempt for later. The [repository review](maintenance.md#2026-12-20--repository-discovery), local tests and short diagnostics were separate from the six-hour evidence. The [draft permission](quality.md#2026-12-20--draft-review) covered only the p-map and ms manifests.
+
+## 2026-12-20 · Proposal stage
+
+In a fresh diagnostic on `GhostShift@22b93b8d7d43`, the Investigator identified one successful preview but withheld the proposal because the final repeat had not yet happened. The run correctly stopped after two requests. The design calls for the Investigator to nominate a tested pin, the Verifier to authorize an independent repeat and a final review to compare it with the preview. The [candidate gate](quality.md#2026-12-20--draft-review) requires a finished diagnostic or shift.

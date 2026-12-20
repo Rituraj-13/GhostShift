@@ -47,3 +47,7 @@ The [live diagnostic](night-shift.md#2026-12-20--verified-live-diagnostic) used 
 ## 2026-12-20 · Draft review
 
 [GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) added [draft verification](../../README.md#review-the-draft) for the two example pins. The owner authorized one unmerged draft on this repository with no reviewer requests. This superseded the earlier local-only publication decision for those edits. The [candidate command](../../src/candidate.ts) reconstructed a tree from public main and checked the PR head and SonarQube Cloud independently of the main gate. A separate command and explicit publication flag were required to open the draft.
+
+## 2026-12-20 · Quality recheck
+
+The gate blocked `GhostShift@543064335ab3` with eleven findings. [GhostShift@22b93b8d7d43](https://github.com/Rituraj-13/GhostShift/commit/22b93b8d7d434c5e0be327be0b07a4af35638f9a) constrained directory selection, moved reports to private files, read the known candidate ref instead of constructing API paths from responses, and isolated the npm runtime. The unchanged gate passed all five conditions with zero unresolved findings. The full suite passed 130 tests. A fresh [rollout check](maintenance.md#2026-12-20--repository-discovery) used three Tirion requests. Its test identity and diff matched an independent npm trial.
