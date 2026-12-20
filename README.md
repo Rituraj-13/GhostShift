@@ -2,11 +2,17 @@
 
 [![SonarQube Cloud quality gate](https://sonarcloud.io/api/project_badges/measure?project=Rituraj-13_GhostShift&metric=alert_status)](https://sonarcloud.io/project/overview?id=Rituraj-13_GhostShift)
 
-**Which dependency update actually fixes the queue?** On [p-map](https://github.com/sindresorhus/p-map) 7.0.2, a job can finish correctly while a callback remains attached to the caller’s `AbortSignal`. Two newer versions pass the usual success test but still retain listeners on jobs cancelled before they start.
+**Which dependency updates earned a place in your next release?** On [p-map](https://github.com/sindresorhus/p-map) 7.0.2, a job can finish correctly while a callback remains attached to the caller’s `AbortSignal`. Two newer versions pass the usual success test but still retain listeners on jobs cancelled before they start.
 
-GhostShift gives three Omega agents a [small queue](examples/queue/queue.mjs) and four installed releases. They reproduce the problem, challenge the smaller upgrades, and check a one-line change to a disposable copy. A local morning report shows the evidence behind the decision.
+GhostShift runs three Omega agents through an overnight dependency review. Tirion proposes precise manifest edits, the host tests private copies, and SonarQube findings determine what needs attention first. The morning brief explains every local recommendation, including the updates that did nothing useful.
 
-[View the morning report from a live run](docs/morning-brief.png) · [Calibration results](#calibration-results) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
+| Application | Comparison | Why test it |
+| --- | --- | --- |
+| [Job queue](examples/queue/queue.mjs) | p-map 7.0.2 against 7.0.3, 7.0.5 and 7.0.6 | A passing success case can hide a callback leak after cancellation. |
+| [Deadline display](examples/ms/regression.mjs) | ms 2.0.0 against 2.1.3 | Early jobs have negative offsets. A parser can lose the sign or reject the value. |
+| [Memory display](examples/bytes/regression.mjs) | bytes 3.0.0 against 3.1.2 | A newer release must show a measurable benefit before the team accepts the work. |
+
+[Run the full workflow](#prepare-an-uninterrupted-night-shift) · [Queue diagnostic](docs/morning-brief.png) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
 
 ## Quickstart
 
@@ -18,7 +24,7 @@ node src/cli.ts doctor
 npm run demo
 ```
 
-Open the printed `runs/<shift-id>/report.html`. The offline demo runs real measurements and the Omega workflow with deterministic decisions. It makes zero model calls. It works without Tirion, credentials or downloads after installation.
+Open the printed `runs/<shift-id>/report.html`. The standalone queue demo runs real measurements and the Omega workflow with deterministic decisions. It makes zero model calls. It works without Tirion, credentials or downloads after installation.
 
 The original example stays pinned to 7.0.2. Inspect the before and after copies, including their npm lockfiles, in `.ghostshift/shifts/<shift-id>/<version>/`. In a copy, `node regression.mjs` emits the counts and exits 1 for retained listeners or 0 for a clean result. Preserve the originals in the checkpoint directory for resume.
 
@@ -30,7 +36,7 @@ The original example stays pinned to 7.0.2. Inspect the before and after copies,
 | Investigator | Explain why a smaller update fails | Queue code, the manifest, the Observer’s finding and all 16 benchmark cases |
 | Verifier | Authorize a local trial, then independently check it | Matching regression test hashes, preserved behavior, zero added listeners and any requested endurance data |
 
-Each role runs through [OmegaRuntime](src/crew.ts). The [workflow](src/maintenance.ts) validates identities, references and actions. The host alone selects a version. It requires a unique clean release across the complete benchmark, reproduces the original defect and runs the unchanged regression with the new pin. A missing measurement, failed control or agent hold keeps the shift from passing.
+Each role runs through [OmegaRuntime](src/crew.ts). The [workflow](src/maintenance.ts) validates identities, references and actions. In monitored shifts, the Investigator supplies a typed dependency edit. The host independently selects the eligible pin and rejects a disagreement. The standalone queue demo uses host selection. It requires a unique clean release across the complete benchmark, reproduces the original defect and runs the unchanged regression with the new pin. A missing measurement, failed control or agent hold keeps the shift from passing.
 
 Live mode requires an already authorized Tirion workspace. The bridge uses the Linux executable at `$HOME/.local/bin/tirion`. Install a regular file owned by your user with no group or public write access. The tested setup used Tirion 0.5.0.983 with an existing ChatGPT sign-in via the Codex integration and the workspace build role `profile:chatgpt/gpt-6.1-sol`. Run `tirion config explain roles.build --json` locally from the project root to check the role. Other profiles are unsupported. Never commit settings, tokens or provider transcripts.
 
@@ -71,12 +77,21 @@ Use a Linux desktop session with a running systemd user manager and permission t
 | --- | --- |
 | `npm run preflight` | Tests the sleep blocker, Node and package pins, Omega, locking, private storage, Tirion role, local ChatGPT sign-in and the exact main gate. No model request. |
 | `npm run night:rehearse` | Repeats preflight and runs all seven stages, including a 60-second workload, with deterministic decisions and zero model requests. Waits for completion. |
+| `npm run night:diagnose` | Runs the real Tirion agents and three applications on a 60-second workload. Uses up to six requests from the signed-in account. |
 | `npm run night:start` | Starts a background service. It rechecks readiness before any model request, then runs the live shift with up to six ChatGPT requests. |
 | `npm run night:status` | Reads the recent live service journal. Check for a successful preflight and a fresh run ID. A service launch alone cannot establish either. |
 
-The preflight checks the local sign-in for six hours plus 20 minutes of preparation and review time. It cannot verify remaining plan allowance or future network availability. The live workflow needs four valid handoffs. Its six-request cap allows two additional attempts for formatting errors. No metered API key, Vortex entitlement or paid trial is needed.
+The preflight checks the local sign-in for six hours plus 20 minutes of preparation and review time. It cannot verify remaining plan allowance or future network availability. A monitored live run reserves six requests for six distinct handoffs. Invalid responses stop the run without borrowing from a later stage. No metered API key, Vortex entitlement or paid trial is needed.
 
-For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final Verifier decision. The Observer, Investigator and Verifier assess the evidence and authorize the trial. A timed Omega step then checks the candidate continuously, and the Verifier evaluates the result. Each minute of verified batches produces a progress entry without calling a model.
+### What happens overnight
+
+1. **Read the evidence.** GhostShift checks the public revision and reads unresolved SonarQube issues between two checks of the same analysis. A missing page, changed revision or blocking finding stops the run. Matching findings change review order and hold the affected change. Unrelated findings remain visible for human triage. The default gate stays intact.
+2. **Choose a queue change.** Observer reproduces the failure, Investigator proposes the exact pin, and Verifier authorizes a local trial. Live proposals come from Tirion through Omega. Every edit is limited to a named package, current version and tested alternative. No model-authored program runs.
+3. **Test real measurements.** Every second the same process exercises the queue. Each elapsed time and peak resident memory reading becomes a regression input for both versions of the display packages. Decisions use the measured number of failures and the same regression file for each release pair.
+4. **Process the review queue.** Each hour the host rechecks main and its issue set. Hours two and four trigger fresh Investigator decisions on the display packages in priority order. Hours three and five independently rerun their checks and compare any accepted copies. The sixth hour closes the interval and the Verifier reviews the accumulated evidence. A short diagnostic compresses each hour into ten seconds.
+5. **Review the output.** Open `runs/<shift-id>/dashboard.html` during the run. It refreshes every four seconds and shows the latest timestamp. The final [report](src/desk.ts) includes outcomes, a comparison per test, resource history, SonarQube analysis identity and recovery status. Inspect `review.md` and the accepted manifest edits in `proposals.patch`. The matching npm locks stay in the private copies. The gate covers main only. A proposed candidate requires its own review and gate before merge.
+
+For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final decision. Rehearsals and short live diagnostics cannot satisfy the six-hour requirement. A completed run records what happened on these eight pinned package versions only.
 
 Look in `runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. The private run directory is ignored by Git.
 
@@ -104,6 +119,10 @@ npm run --silent ghostshift -- benchmark --json
 `npm run check` builds the strict TypeScript project and runs the tests. To build only, run `npm run build`. The compiled entry point `node dist/src/cli.js` accepts the same commands.
 
 ## Interrupt and resume
+
+For a monitored rehearsal, note the run ID and interrupt during a workload after a comparison. Use `npm run night:recover -- <shift-id>` for the offline rehearsal. A separate `npm run night:resume-diagnostic -- <shift-id>` resumes a short live diagnostic and can use only its remaining model budget. Recovery checks the original mode, profile of work, package evidence and Cloud signal. It restores committed reviews and starts a new worker segment. A pending model call whose result was never committed blocks replay. Keep the original `night.jsonl` and inspect the separate recovery log. An official six-hour attempt cannot be extended by either recovery command.
+
+### Standalone queue recovery
 
 For a shift, start the 30-second rehearsal above. Press Ctrl+C during `[6/7] endurance`. Copy the printed **shift ID**. The first resume reuses the five completed stages, keeping the same candidate and three accepted handoffs. The second restores all seven. Inspect the two separate batch logs to see where the worker changed.
 
@@ -157,7 +176,7 @@ Only these trusted local releases are supported. Workers retain normal OS access
 
 [Omega Core](https://github.com/future-agi/omega) 1.5.0 runs the calibration, agent handoffs and checkpointed maintenance stages. The sample update changes a dependency pin and its lockfile. GhostShift never edits library source, opens a pull request or deploys a change.
 
-Tirion built the original CLI, benchmark, workflow, agent roles, provider bridge and associated tests. Codex contributed planning, TypeScript fixes, the sample queue, orchestration, endurance and recovery checks, reports, additional tests and documentation. See the [project history](docs/wiki/index.md) for the milestones.
+Tirion wrote the structured pin proposal contract, issue routing and elapsed-time and memory regression checks. Tirion built the original CLI, benchmark, workflow, agent roles, provider bridge and associated tests. Codex contributed planning, TypeScript fixes, the sample queue, orchestration, endurance and recovery checks, reports, additional tests and documentation. Codex also integrated the overnight scheduler, bounded Cloud reader, package fixtures, dashboard and review exports. See the [project history](docs/wiki/index.md) for the milestones.
 
 The benchmark draws on [p-map issue #75](https://github.com/sindresorhus/p-map/issues/75) and upstream fixes [#81](https://github.com/sindresorhus/p-map/pull/81) and [#91](https://github.com/sindresorhus/p-map/pull/91). See [third-party notices](THIRD_PARTY_NOTICES.md) for release links and licenses.
 

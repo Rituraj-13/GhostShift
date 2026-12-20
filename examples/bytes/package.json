@@ -1,0 +1,12 @@
+{
+  "name": "ghostshift-memory-readings",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node regression.mjs"
+  },
+  "dependencies": {
+    "bytes": "3.0.0"
+  }
+}

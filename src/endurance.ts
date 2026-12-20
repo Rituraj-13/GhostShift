@@ -14,7 +14,7 @@ export type Endurance = {
   peakRssBytes: number; startedAt: string; finishedAt: string; log: string; sha256: string;
 };
 
-export type EnduranceProgress = Pick<Endurance, 'batches' | 'calls' | 'finishedAt' | 'peakRssBytes' | 'maxRetained'>;
+export type EnduranceProgress = Pick<Endurance, 'batches' | 'elapsedMs' | 'calls' | 'finishedAt' | 'peakRssBytes' | 'maxRetained'>;
 
 const maxGap = 5000;
 // Leave room for scheduling jitter between clock samples, but reject suspend
@@ -75,9 +75,7 @@ function evidence(seconds: number, log: string) {
       wallElapsedMs = wallMs;
       elapsedMs = row.elapsedMs;
       finishedAt = row.finishedAt;
-      if (batches % 60 === 0 || batches === seconds) {
-        return { batches, calls, finishedAt, peakRssBytes, maxRetained };
-      }
+      return { batches, elapsedMs, calls, finishedAt, peakRssBytes, maxRetained };
     },
     summary(): Endurance {
       requireEvidence(batches === seconds);
@@ -114,7 +112,7 @@ export async function runEndurance(directory: string, seconds: number,
           const point = progress.record(line, child.pid);
           await output.writeFile(line + '\n');
           watchdog.refresh();
-          if (point) onProgress?.(point);
+          onProgress?.(point);
         }
       }
       if (await closed !== 0 || failed) throw new Error('Endurance worker failed or exceeded its deadline');

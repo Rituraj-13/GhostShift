@@ -29,6 +29,17 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Time offsets and memory readings
+
+The isolated comparisons copy each dependency's MIT license alongside its entry point. Exact release aliases and their npm integrity values appear in the [lockfile](package-lock.json).
+
+| Local npm alias | Upstream release | Copyright | License file |
+| --- | --- | --- | --- |
+| `ms-200` | [ms 2.0.0](https://www.npmjs.com/package/ms/v/2.0.0) | 2016 Zeit, Inc. | `node_modules/ms-200/license.md` |
+| `ms-213` | [ms 2.1.3](https://www.npmjs.com/package/ms/v/2.1.3) | 2020 Vercel, Inc. | `node_modules/ms-213/license.md` |
+| `bytes-300` | [bytes 3.0.0](https://www.npmjs.com/package/bytes/v/3.0.0) | 2012–2014 TJ Holowaychuk, 2015 Jed Watson | `node_modules/bytes-300/LICENSE` |
+| `bytes-312` | [bytes 3.1.2](https://www.npmjs.com/package/bytes/v/3.1.2) | 2012–2014 TJ Holowaychuk, 2015 Jed Watson | `node_modules/bytes-312/LICENSE` |
+
 ## Omega
 
 [Future AGI Omega](https://github.com/future-agi/omega) packages `@future-agi/omega-core`, `@future-agi/omega-memory` and `@future-agi/omega-sdk`, plus the transitive `@future-agi/omega-studio-protocol`, all version 1.5.0. Copyright 2026 Future AGI, Inc. Each package includes the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) in `LICENSE`.

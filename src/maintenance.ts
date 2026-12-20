@@ -14,6 +14,10 @@ import { checkSample, verifySample } from './sample.ts';
 import { runEndurance, verifyEndurance, type Endurance, type EnduranceProgress } from './endurance.ts';
 import { complete, vortex } from './tirion.ts';
 import { privateDirectory, runCalibration, validRunId } from './workflow.ts';
+import { confirmReview, investigatePackage, measurePulse, milestone, newPortfolio,
+  portfolioComplete, verifyPortfolio, type Portfolio } from './portfolio.ts';
+import { priorityQueue, reviewConstraint } from './routing.ts';
+import type { SonarSignal } from './sonar-actions.ts';
 
 const root = fileURLToPath(projectPaths().root);
 const baseline = '7.0.2';
@@ -26,7 +30,13 @@ type Launch = Parameters<typeof runCalibration>[0];
 type SampleSummary = Awaited<ReturnType<typeof verifySample>>;
 type Matrix = ReturnType<typeof buildResults>;
 type Options = { mode: Mode; runId?: string; maxCalls?: number; seconds?: number };
-type Monitor = { batch: (point: EnduranceProgress) => void; stage: (event: Decision['events'][number]) => void };
+export interface Monitor {
+  signal: SonarSignal;
+  refresh: () => Promise<void>;
+  restore: (decision: Decision) => void;
+  batch: (point: EnduranceProgress, decision: Decision) => void;
+  stage: (event: Decision['events'][number], decision: Decision) => void;
+}
 interface CallReceipt {
   stage: string; sessionPrefix: string; requests: number;
   inputTokens?: number; outputTokens?: number; providerAttempts?: number;
@@ -39,10 +49,11 @@ export interface Decision {
   events: { stage: string; at: string; outcome: string }[];
   calls: number; maxCalls: number; receipts: CallReceipt[];
   seconds?: number; endurance?: Endurance;
+  portfolio?: Portfolio;
   vortex: Awaited<ReturnType<typeof vortex>>; productionBlocked: true; reviewBlocked: true;
 }
 interface State {
-  identity: string; decision: Decision; checkpoint?: AgentWorkflowCheckpoint; pending?: Stage;
+  identity: string; decision: Decision; checkpoint?: AgentWorkflowCheckpoint; pending?: string;
 }
 const reviewers = {
   observe: ['observer', 'investigate', 'stop'],
@@ -107,14 +118,21 @@ export function confirmed(before: SampleSummary | null, after: SampleSummary | n
 
 function metadata(d: Decision, stage: Review) {
   const evidenceIds = ['queue-before', ...scenarios];
+  if (d.portfolio) evidenceIds.push('sonar-main');
   if (stage !== 'observe') evidenceIds.push('matrix', 'controls');
   if (stage === 'investigate') evidenceIds.push('manifest', 'queue-source');
   if (stage === 'verify') {
     evidenceIds.push('queue-after');
     if (d.endurance) evidenceIds.push('endurance');
+    if (d.portfolio) evidenceIds.push('package-reviews');
   }
   const revision = stage === 'verify' && d.candidate ? d.candidate.version : baseline;
   return { runId: d.runId, findingId: 'queue-abort', revision, evidenceIds };
+}
+
+function pinRequest(d: Decision, stage: Review) {
+  return d.portfolio && stage === 'investigate'
+    ? { pin: { name: 'p-map', from: baseline, choices: pins.slice(1) } } : {};
 }
 
 async function contextFor(d: Decision, stage: Review): Promise<Context> {
@@ -126,6 +144,11 @@ async function contextFor(d: Decision, stage: Review): Promise<Context> {
     scope: 'Local queue example only. Assess whether the lowest tested newer p-map passing all four cases can safely replace the baseline pin.',
     measurement: 'Added abort listeners after drain, 1000 calls per trial. Shared signal except active_abort (last fresh signal). Queue counts follow case order, one operation each.',
     order: scenarios, cases, baseline: d.baseline, handoffs: d.handoffs,
+    ...(d.portfolio && { sonarMain: d.portfolio.signal,
+      scopeOfChange: 'The matrix ran the identical control suite on each installed release. Propose only the minimal improved pin for a local trial. Its queue regression will run after authorization.',
+      ...(stage === 'verify' && { telemetry: d.portfolio.failures,
+        reviews: d.portfolio.reviews.map(({ trial, status, reason, confirmed }) => ({ trial, status, reason, confirmed })) }),
+    }),
     controls: 'All trials passed behavior, caller callback identity, no-signal and stability checks.',
     ...(stage === 'investigate' && { manifest: await example('package.json'), queueSource: await example('queue.mjs') }),
     ...(reviewers[stage][0] === 'verifier' && { recommendedVersion: selectRelease(d.matrix) }),
@@ -135,7 +158,7 @@ async function contextFor(d: Decision, stage: Review): Promise<Context> {
       maxRetained: d.endurance.maxRetained,
     } }),
   };
-  return { ...metadata(d, stage), evidence: JSON.stringify(evidence) };
+  return { ...metadata(d, stage), ...pinRequest(d, stage), evidence: JSON.stringify(evidence) };
 }
 
 // Explicit offline provider. Each role makes a narrow, deterministic check of
@@ -156,6 +179,7 @@ function offline(d: Decision, stage: Review, role: Role): string {
     verify: `Queue listeners changed from [${d.baseline?.retained}] to [${d.candidate?.retained}] under the same behavioral test on ${pin}.`,
   };
   return JSON.stringify({ schema: 1, role, ...metadata(d, stage), action: reviewers[stage][proceed ? 1 : 2],
+    ...(stage === 'investigate' && d.portfolio && { edit: proceed ? { package: 'p-map', from: baseline, to: pin } : null }),
     justification: proceed ? details[stage] : 'Insufficient or contradictory evidence.',
     uncertainty: 'Offline policy only. Listener counts do not establish retained bytes or production safety.' });
 }
@@ -171,7 +195,7 @@ async function identity(runId: string, mode: Mode, maxCalls: number, seconds = 0
   const ext = import.meta.url.endsWith('.js') ? 'js' : 'ts';
   const hash = createHash('sha256').update(JSON.stringify({ runId, mode, maxCalls, seconds, plan, node: process.version }));
   for (const name of ['cli', 'maintenance', 'local', 'model', 'protocol', 'trial', 'worker', 'workflow', 'crew', 'tirion', 'sample', 'presentation',
-    ...(seconds ? ['endurance', 'endurance-worker'] : [])]) {
+    ...(seconds ? ['endurance', 'endurance-worker', 'portfolio', 'telemetry', 'routing', 'sonar-actions', 'package-trials'] : [])]) {
     hash.update(name).update(await readFile(new URL(`./${name}.${ext}`, import.meta.url)));
   }
   for (const name of ['package.json', 'package-lock.json', 'examples/queue/package.json',
@@ -225,7 +249,7 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     const [role, pass, stop] = reviewers[stage];
     const handoff = d.handoffs[i];
     const index = stages.indexOf(stage);
-    requireEvidence(validate(handoff, role, { ...metadata(d, stage), evidence: '{}' }, [pass, stop])
+    requireEvidence(validate(handoff, role, { ...metadata(d, stage), ...pinRequest(d, stage), evidence: '{"stage":"baseline"}' }, [pass, stop])
       && d.events[index].outcome === handoff.action
       && (handoff.action === pass || (d.status === 'blocked' && index === done - 1))
       && (mode === 'offline' || d.receipts.some(r => r.stage === stage)));
@@ -250,6 +274,10 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     await privateDirectory(out, false);
     await verifyEndurance(out, d.endurance);
   }
+  if (d.portfolio) {
+    await verifyPortfolio(d.portfolio, runId, join(root, '.ghostshift', 'shifts', runId), !!d.endurance);
+    if (d.candidate) requireEvidence(d.handoffs[1].edit?.to === d.candidate.version);
+  }
   return state;
 }
 
@@ -266,7 +294,12 @@ async function review(state: State, stage: Review, folder: string, save: () => P
   const context = await contextFor(d, stage);
   if (d.mode === 'offline') return invokeAgent(role, context, async () => offline(d, stage, role), 'offline');
   d.reason = `${stage} handoff failed validation`;
-  return invokeAgent(role, context, async prompt => {
+  return invokeAgent(role, context, provider(state, stage, folder, save), 'tirion', d.portfolio ? 1 : 2);
+}
+
+function provider(state: State, stage: string, folder: string, save: () => Promise<void>, signal?: AbortSignal) {
+  const d = state.decision;
+  return async (prompt: string) => {
     if (d.calls >= d.maxCalls) {
       d.reason = 'Model call limit reached';
       throw new Error(d.reason);
@@ -274,6 +307,7 @@ async function review(state: State, stage: Review, folder: string, save: () => P
     state.pending = stage;
     d.calls++;
     await save(); // Charge the attempt before dispatch, including format corrections.
+    signal?.throwIfAborted();
     const { text, receipt } = await complete(prompt, folder).catch(error => {
       d.reason = bridgeFailure(error);
       throw new Error(d.reason);
@@ -284,7 +318,76 @@ async function review(state: State, stage: Review, folder: string, save: () => P
     }
     d.receipts.push(safe);
     return text;
-  });
+  };
+}
+
+type Checkpoint = () => Promise<void>;
+
+async function runScheduledReview(state: State, folder: string, monitor: Monitor, save: Checkpoint, slot: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const d = state.decision;
+  const p = d.portfolio!;
+  const report = (stage: string, outcome: string) => monitor.stage({ at: new Date().toISOString(), stage, outcome }, d);
+  if (slot === 1 || slot === 6 || d.seconds === 21_600) {
+    await monitor.refresh();
+    signal.throwIfAborted();
+    report('sonar', p.signal.reason);
+  }
+  if (slot === 1 || slot === 6) return;
+  const index = slot < 4 ? 0 : 1;
+  const name = priorityQueue(p.signal)[index];
+  const existing = p.reviews[index];
+  if (slot % 2 === 0) {
+    if (existing) return;
+    report(`assess ${name}`, 'Comparing the installed and proposed releases');
+    const ask = d.mode === 'local' ? provider(state, name, folder, save, signal) : undefined;
+    const job = await investigatePackage(p, d.runId, folder, name, ask, signal);
+    signal.throwIfAborted();
+    p.reviews.push(job);
+    delete state.pending;
+    await save();
+    report(`compare ${name}`, `${job.status} · ${job.reason}`);
+  } else {
+    requireEvidence(existing?.trial.name === name);
+    if (existing.confirmed) return;
+    await confirmReview(folder, existing);
+    await save();
+    report(`recheck ${name}`, 'Repeated the regression and confirmed the decision');
+  }
+}
+
+async function supervisedEndurance(state: State, folder: string, monitor: Monitor, save: Checkpoint) {
+  const d = state.decision;
+  const p = d.portfolio!;
+  const seconds = d.seconds!;
+  const out = join(root, 'runs', d.runId);
+  // A recovered shift keeps finished reviews, never the previous worker's clock.
+  Object.assign(p, { ...newPortfolio(p.signal), reviews: p.reviews });
+  let scheduled = Promise.resolve();
+  const controller = new AbortController();
+  const { signal } = controller;
+  function progress(point: EnduranceProgress) {
+    signal.throwIfAborted();
+    measurePulse(p, point, seconds);
+    monitor.batch(point, d);
+    const slot = milestone(point.batches, seconds);
+    if (!slot) return;
+    // A network lookup or model turn may take longer than the batch watchdog.
+    // Serialize those jobs off the reader and join them before final verification.
+    scheduled = scheduled.then(() => runScheduledReview(state, folder, monitor, save, slot, signal))
+      .catch(() => { controller.abort(); });
+  }
+  let result: Endurance;
+  try {
+    result = await runEndurance(out, seconds, progress);
+  } catch (error) {
+    controller.abort();
+    throw error;
+  } finally {
+    await scheduled;
+  }
+  requireEvidence(!signal.aborted && p.samples === seconds && portfolioComplete(p));
+  return result;
 }
 
 async function runStages(state: State, folder: string, launch: Launch, save: () => Promise<void>, monitor?: Monitor) {
@@ -330,8 +433,13 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
         d.trials = result.trials.length;
         outcome = 'reproduced';
       } else if (stage === 'apply') {
-        const pin = selectRelease(d.matrix);
-        requireEvidence(pin && d.handoffs.at(-1)?.action === 'repair');
+        const selected = selectRelease(d.matrix);
+        const pin = d.portfolio ? d.handoffs[1].edit?.to : selected;
+        requireEvidence(pin && pin === selected && d.handoffs.at(-1)?.action === 'repair');
+        if (d.portfolio) {
+          requireEvidence(!reviewConstraint(d.portfolio.signal, 'p-map'));
+          await monitor!.refresh();
+        }
         const sample = await verifySample(folder, pin);
         requireEvidence(confirmed(d.baseline, sample, d.matrix));
         d.candidate = sample;
@@ -339,7 +447,8 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
       } else if (stage === 'endurance') {
         requireEvidence(d.seconds && d.candidate?.version === '7.0.6' && confirmed(d.baseline, d.candidate, d.matrix));
         const out = join(root, 'runs', d.runId);
-        const summary = await runEndurance(out, d.seconds, monitor?.batch);
+        const summary = monitor ? await supervisedEndurance(state, folder, monitor, save)
+          : await runEndurance(out, d.seconds);
         await verifyEndurance(out, summary);
         requireEvidence(summary.seconds === d.seconds && summary.maxRetained === 0
           && Date.parse(summary.startedAt) >= Date.parse(d.events[4].at) && Date.parse(summary.finishedAt) <= Date.now());
@@ -362,7 +471,7 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
       const event = { stage, at: new Date().toISOString(), outcome };
       d.events.push(event);
       await save();
-      monitor?.stage(event);
+      monitor?.stage(event, d);
       requireEvidence(d.status === 'incomplete');
       return { stage };
     },
@@ -374,7 +483,7 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
     && reviews.every((stage, i) => d.handoffs[i]?.action === reviewers[stage][1]) && confirmed(d.baseline, d.candidate, d.matrix)) {
     d.status = 'verified';
     d.reason = d.mode === 'offline' ? 'Local checks passed under deterministic offline policy. No model was called.'
-      : 'Local checks passed with four validated Tirion handoffs.';
+      : `Local checks passed with ${d.handoffs.length + (d.portfolio?.reviews.length ?? 0)} validated Tirion handoffs.`;
   }
 }
 
@@ -395,11 +504,18 @@ async function runShift(options: Options, runId: string, launch: Launch, monitor
       identity: await identity(runId, mode, maxCalls, options.seconds),
       decision: { schema: 1, runId, mode, status: 'incomplete', reason: 'Shift started',
         ...(options.seconds && { seconds: options.seconds }),
+        ...(monitor && { portfolio: newPortfolio(monitor.signal) }),
         baseline: null, candidate: null, matrix: [], calibrationRunId: null, trials: 0, events: [], handoffs: [],
         calls: 0, maxCalls, receipts: [], productionBlocked: true, reviewBlocked: true,
         vortex: { ready: false, project: null, reason: mode === 'offline' ? 'Offline mode skips Vortex' : 'Vortex not checked' } },
     };
     const d = state.decision;
+    requireEvidence(Boolean(monitor) === Boolean(d.portfolio));
+    if (monitor) {
+      requireEvidence(same(monitor.signal, d.portfolio?.signal));
+      requireEvidence(d.seconds === options.seconds && d.maxCalls === options.maxCalls);
+      if (options.runId) monitor.restore(d);
+    }
     const out = join(root, 'runs', runId);
     await privateDirectory(out, true);
     if (options.runId) console.error(`Restored ${d.events.length} completed stages · ${d.calls} model calls already used`);
@@ -420,12 +536,13 @@ async function runShift(options: Options, runId: string, launch: Launch, monitor
   } finally { await lock.close(); }
 }
 
-// The supervised entry point always creates a new shift. A resume is useful for
-// recovery demonstrations but cannot extend a continuous run record.
-export async function startMonitoredShift(runId: string, live: boolean, launch: Launch, monitor: Monitor) {
+export type NightMode = 'live' | 'offline-rehearsal' | 'live-diagnostic';
+export async function startMonitoredShift(runId: string, mode: NightMode, launch: Launch, monitor: Monitor, resume = false) {
   requireEvidence(validRunId(runId));
-  const options: Options = live ? { mode: 'local', maxCalls: 6, seconds: 21_600 }
-    : { mode: 'offline', maxCalls: 0, seconds: 60 };
+  requireEvidence(!resume || mode !== 'live');
+  const options: Options = mode === 'offline-rehearsal'
+    ? { mode: 'offline', maxCalls: 0, seconds: 60, ...(resume && { runId }) }
+    : { mode: 'local', maxCalls: 6, seconds: mode === 'live' ? 21_600 : 60, ...(resume && { runId }) };
   return runShift(options, runId, launch, monitor);
 }
 

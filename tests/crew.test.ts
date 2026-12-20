@@ -109,6 +109,32 @@ test('provider failures are sanitized and never retried', async () => {
   assert.equal(calls, 1);
 });
 
+test('the investigator must return a scoped pin edit or explicitly decline', async () => {
+  const pin = { name: 'ms', from: '2.0.0', choices: ['2.1.3'] };
+  const c = { ...context('baseline'), pin };
+  const edit = { package: pin.name, from: pin.from, to: pin.choices[0] };
+  const propose = (action: string, value: unknown) => invokeAgent('investigator', c,
+    async () => reply('investigator', c, action, { edit: value }));
+  assert.deepEqual((await propose('challenge', edit)).edit, edit);
+  assert.equal((await propose('stop', null)).edit, null);
+  for (const bad of [undefined, null, { ...edit, to: 'latest' }, { ...edit, package: 'bytes' },
+    { ...edit, from: edit.to }, { ...edit, scripts: {} }]) await assert.rejects(propose('challenge', bad));
+  await assert.rejects(propose('stop', edit));
+  for (const invalid of [{ ...pin, name: 'external' }, { ...pin, choices: [pin.from] },
+    { ...pin, choices: ['2.x'] }, { ...pin, choices: [] }]) {
+    await assert.rejects(invokeAgent('investigator', { ...c, pin: invalid }, async () => assert.fail('invalid request')));
+  }
+});
+
+test('monitored handoffs cannot borrow the final verifier request for a correction', async () => {
+  let calls = 0;
+  await assert.rejects(invokeAgent('observer', context(), async () => {
+    calls++;
+    return 'missing required evidence';
+  }, 'tirion', 1));
+  assert.equal(calls, 1);
+});
+
 test('only one complete JSON object can be offered in a markdown fence', async () => {
   const c = context('baseline');
   const answer = reply('observer', c, 'investigate');

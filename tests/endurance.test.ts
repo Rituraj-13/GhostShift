@@ -86,8 +86,9 @@ test('short endurance runs keep independent, continuous, checkable worker eviden
   assert.equal(first.seconds, 2);
   assert.equal(first.batches, 2);
   assert.equal(first.calls, 60);
-  assert.deepEqual(updates, [{ batches: 2, calls: 60, finishedAt: first.finishedAt,
-    peakRssBytes: first.peakRssBytes, maxRetained: 0 }]);
+  assert.equal(updates.length, 2);
+  assert.deepEqual(updates.at(-1), { batches: 2, elapsedMs: first.elapsedMs, calls: 60,
+    finishedAt: first.finishedAt, peakRssBytes: first.peakRssBytes, maxRetained: 0 });
   assert.equal(first.maxRetained, 0);
   assert.ok(first.elapsedMs >= 2000);
   assert.ok(Date.parse(first.finishedAt) - Date.parse(first.startedAt) >= 2000);
@@ -97,6 +98,8 @@ test('short endurance runs keep independent, continuous, checkable worker eviden
   const raw = await readFile(path, 'utf8');
   assert.equal(first.sha256, createHash('sha256').update(raw).digest('hex'));
   const rows = raw.trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(updates.map(p => [p.batches, p.elapsedMs, p.calls, p.finishedAt]),
+    rows.map(r => [r.batch, r.elapsedMs, r.batch * r.calls, r.finishedAt]));
   assert.deepEqual(rows.map(r => [r.batch, r.calls, r.steady, r.burst, r.retained]),
     [[1, 30, 20, 7, 0], [2, 30, 20, 7, 0]]);
   assert.notEqual(rows[0].pid, process.pid);
