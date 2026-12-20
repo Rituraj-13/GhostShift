@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { projectPaths } from '../src/local.ts';
-import { confirmed, parseShift, selectRelease, shiftMain, type Decision } from '../src/maintenance.ts';
+import { confirmed, eligiblePreviews, parseShift, selectRelease, shiftMain, type Decision } from '../src/maintenance.ts';
 import { checkpoints, expected, scenarios, versions, type Scenario, type Trial, type Version } from '../src/model.ts';
 import { buildResults } from '../src/presentation.ts';
 import { validRunId } from '../src/workflow.ts';
@@ -61,6 +61,18 @@ test('only a unique, fully observed clean upgrade is eligible', () => {
   const excluded = rows.find(row => row.version === '7.0.5' && row.scenario === 'pre_aborted')!;
   Object.assign(excluded, { classification: 'clean', observed: [0, 0] });
   assert.equal(selectRelease(rows), null);
+});
+
+test('partial fixes stay visible as evidence but never become editable choices', () => {
+  const baseline = { version: '7.0.2', retained: [1, 1, 1, 1], functional: true as const, clean: false,
+    testHash: 'regression', manifestHash: 'old' };
+  const partial = { ...baseline, version: '7.0.3', retained: [0, 0, 1, 0], manifestHash: 'partial' };
+  const fixed = { ...baseline, version: '7.0.6', retained: [0, 0, 0, 0], clean: true, manifestHash: 'new' };
+  const d = { baseline, matrix: matrix(), previews: [partial, { ...partial, version: '7.0.5' }, fixed] };
+  assert.deepEqual(eligiblePreviews(d), ['7.0.6']);
+  assert.deepEqual(eligiblePreviews({ ...d, previews: [partial] }), []);
+  assert.deepEqual(eligiblePreviews({ ...d, previews: [{ ...fixed, testHash: 'changed' }] }), []);
+  assert.deepEqual(eligiblePreviews({ ...d, matrix: d.matrix.slice(1) }), []);
 });
 
 test('a clean flag cannot waive the unchanged regression or measured counts', () => {

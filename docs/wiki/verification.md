@@ -53,3 +53,7 @@ The [instructions](../../README.md#interrupt-and-resume) separated diagnostic re
 ## 2026-12-20 · Review memory
 
 [GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) passed 130 tests. An offline monitored rehearsal ranked display packages after 20 readings. The [review order](../../README.md#prepare-an-uninterrupted-night-shift) used matching findings, observed failures and confirmed prior rejections. A matching rejection prompted a search for counterevidence. Mode, duration, revision, findings, measurements, tests and pins constrained reuse. Approvals still needed new trials. Public reads could retry transient failures twice. Uncertain model dispatches remained blocked.
+
+## 2026-12-20 · Partial improvement
+
+In a monitored diagnostic on `GhostShift@ba91453e5ea3` the Investigator proposed 7.0.3 because it improved three paths. The Verifier described 7.0.6, which passed all four. The host stopped before applying either edit because the proposed pin differed from the independently measured eligible release. The two smaller versions remained useful [counterexamples](maintenance.md). All 130 tests had passed on main and its two-pin snapshot. A real model surfaced the discrepancy.

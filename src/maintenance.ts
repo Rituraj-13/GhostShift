@@ -131,14 +131,22 @@ function metadata(d: Decision, stage: Review) {
   return { runId: d.runId, findingId: 'queue-abort', revision, evidenceIds };
 }
 
+export function eligiblePreviews(d: Pick<Decision, 'previews' | 'baseline' | 'matrix'>) {
+  return (d.previews ?? []).filter(preview => confirmed(d.baseline, preview, d.matrix))
+    .map(preview => preview.version);
+}
+
 function pinRequest(d: Decision, stage: Review) {
-  return d.portfolio && stage === 'investigate'
-    ? { pin: { name: 'p-map', from: baseline, choices: pins.slice(1) } } : {};
+  if (!d.portfolio || stage !== 'investigate') return {};
+  // Every preview is evidence. Only complete fixes may enter the typed proposal.
+  const choices = eligiblePreviews(d);
+  requireEvidence(choices.length === 1);
+  return { pin: { name: 'p-map', from: baseline, choices } };
 }
 
 const reviewScope: Record<Review, string> = {
   observe: 'Identify a reproducible queue behavior after drain. Decide whether it warrants investigation.',
-  investigate: 'Compare the measured previews against baseline and the control matrix. Nominate the earliest supported release for a new independent trial on a copy. This is the proposal stage.',
+  investigate: 'Compare every preview with baseline and the controls. A proposal requires zero added listeners on ALL four paths in both trials and the preview, including jobs cancelled before submission. Reject any partial improvement. Decide whether the eligible release warrants an independent trial on a copy.',
   authorize: 'Independently challenge the proposed edit against the controls and previews. Decide whether to authorize the host to run a new local trial.',
   verify: 'Evaluate the completed independent trial against the original measurements, unchanged test and all applicable constraints. Hold on any missing or conflicting verification evidence.',
 };
@@ -160,7 +168,9 @@ async function contextFor(d: Decision, stage: Review): Promise<Context> {
     }),
     controls: 'All trials passed behavior, caller callback identity, no-signal and stability checks.',
     ...(stage === 'investigate' && { manifest: await example('package.json'), queueSource: await example('queue.mjs') }),
-    ...(reviewers[stage][0] === 'verifier' && { recommendedVersion: selectRelease(d.matrix) }),
+    ...(reviewers[stage][0] === 'verifier' && {
+      recommendedVersion: d.portfolio ? d.handoffs[1].edit?.to : selectRelease(d.matrix),
+    }),
     ...(stage === 'verify' && { candidate: d.candidate }),
     ...(stage === 'verify' && d.endurance && { candidateOnly: {
       calls: d.endurance.calls, batches: d.endurance.batches, elapsedMs: d.endurance.elapsedMs,
