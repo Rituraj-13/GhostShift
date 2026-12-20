@@ -52,7 +52,7 @@ async function workspaces(root: string, list: string[]) {
     }
   }
   if (list.length) await visit('');
-  return paths.sort();
+  return paths.sort((a, b) => a.localeCompare(b));
 }
 
 export function locations(workspace: string, name: string) {
@@ -70,7 +70,7 @@ function safeSpec(spec: unknown) {
 function project(path: string, manifest: JsonObject, packages: JsonObject): Project {
   const scripts = isRecord(manifest.scripts) ? Object.entries(manifest.scripts)
     .filter(([key, text]) => scriptName.test(key) && typeof text === 'string' && text.trim())
-    .map(([key]) => key).sort() : [];
+    .map(([key]) => key).sort((a, b) => a.localeCompare(b)) : [];
   const dependencies: Dependency[] = [];
   for (const section of sections) {
     const values = manifest[section];
@@ -97,7 +97,7 @@ export async function scanRepository(directory: string) {
     if (error.code !== 'ENOENT') throw error;
     return null;
   });
-  const lockfileVersion = typeof lock?.lockfileVersion === 'number' ? lock.lockfileVersion : null;
+  const lockfileVersion = lock?.lockfileVersion === 2 ? 2 : lock?.lockfileVersion === 3 ? 3 : null;
   const packages = (lockfileVersion === 2 || lockfileVersion === 3) && isRecord(lock?.packages) ? lock.packages : {};
   const projects = [project('.', manifest, packages)];
   for (const path of await workspaces(root, patterns(manifest.workspaces))) {

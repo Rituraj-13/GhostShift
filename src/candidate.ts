@@ -100,7 +100,7 @@ function approvedPatch(git: ReturnType<typeof localGit>, base: string) {
 async function prepare(root: string, id?: string, refresh?: Refresh) {
   const git = localGit(root);
   const base = git(['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']);
-  const branch = 'codex/verified-pins-pmap-706-ms-213';
+  const branch = candidateRef;
   const patch = approvedPatch(git, base);
   const date = id ? await verifiedRun(root, id, base, patch, refresh) : undefined;
   const parent = join(root, '.ghostshift');
@@ -131,6 +131,8 @@ interface Report extends Partial<Plan> {
 }
 
 const github = 'https://api.github.com/repos/' + repository;
+const candidateRef = 'codex/verified-pins-pmap-706-ms-213';
+const candidateCommit = github + '/commits/' + encodeURIComponent(candidateRef);
 interface GitRef { repo: { full_name: string }; ref: string; sha: string }
 interface Draft { number: number; state: string; draft: boolean; base: GitRef; head: GitRef }
 interface Commit {
@@ -198,7 +200,7 @@ async function draftHead(request: typeof fetch, pr: number, plan: Plan) {
 }
 
 async function passingCheck(request: typeof fetch, pr: number, sha: string) {
-  const checks = await read<Checks>(request, github + '/commits/' + sha + '/check-runs?per_page=100');
+  const checks = await read<Checks>(request, candidateCommit + '/check-runs?per_page=100');
   const matches = checks.check_runs.filter(item => item.app?.id === 12526 && item.app.slug === 'sonarqubecloud');
   const check = matches[0];
   requireMatch(checks.total_count === checks.check_runs.length && matches.length === 1 && check.head_sha === sha
@@ -226,7 +228,7 @@ async function verify(request: typeof fetch, pr: number, plan: Plan): Promise<Re
     requireMatch((await publicMain(request)).revision === plan.base, 'GitHub main changed');
     const sha = await draftHead(request, pr, plan);
     result.sha = sha;
-    const record = await read<Commit>(request, github + '/commits/' + sha);
+    const record = await read<Commit>(request, candidateCommit);
     requireMatch(record.sha === sha && record.parents.length === 1 && record.parents[0].sha === plan.base
       && record.commit.tree.sha === plan.tree && record.commit.author.email === email
       && record.commit.committer.email === email, 'Unexpected candidate parent, tree or identity');

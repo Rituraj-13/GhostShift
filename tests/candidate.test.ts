@@ -154,7 +154,7 @@ test('only current draft, candidate tree and passing PR-specific SonarCloud evid
     const path = new URL(String(input)).pathname;
     if (path.endsWith('/commits/main')) return Response.json({ sha: base, commit: { tree: { sha: 'a'.repeat(40) } } });
     if (path.endsWith('/pulls/12')) return Response.json(pr);
-    if (path.endsWith('/commits/' + sha)) return Response.json(commit);
+    if (path.endsWith('/commits/' + encodeURIComponent(branch!))) return Response.json(commit);
     if (path.endsWith('/check-runs')) return Response.json({ total_count: 1, check_runs: [check] });
     if (path.endsWith('/project_pull_requests/list')) return Response.json({ pullRequests: [sonar] });
     throw new Error('Unexpected request');

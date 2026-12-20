@@ -43,3 +43,7 @@ In `GhostShift@908814a40454`, the [Cloud reader](../../src/sonar-actions.ts) che
 ## 2026-12-20 · Diagnostic revision
 
 The [live diagnostic](night-shift.md#2026-12-20--verified-live-diagnostic) used public `GhostShift@79267531afe1`. SonarQube analysis `dce598c5-5a2a-46aa-b949-83c3d2eb3815` passed all five conditions and ignored none. GitHub reported success on that revision. The unresolved-issue query returned zero and the agents continued. Vortex stayed disabled. A candidate still needed its own quality result before publication or merge.
+
+## 2026-12-20 · Draft review
+
+[GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) added [draft verification](../../README.md#review-the-draft) for the two example pins. The owner authorized one unmerged draft on this repository with no reviewer requests. This superseded the earlier local-only publication decision for those edits. The [candidate command](../../src/candidate.ts) reconstructed a tree from public main and checked the PR head and SonarQube Cloud independently of the main gate. A separate command and explicit publication flag were required to open the draft.

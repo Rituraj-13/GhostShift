@@ -1,4 +1,6 @@
 import { parseArgs } from 'node:util';
+import { join } from 'node:path';
+import { privateReview, reportReview, selectedFolder } from './review-storage.ts';
 import { isRecord } from './model.ts';
 import { retryRead } from './recovery.ts';
 import { scanRepository, stable, type Project } from './repo-scan.ts';
@@ -115,18 +117,18 @@ export async function reviewRepository(directory: string, options: RepositoryOpt
   return result;
 }
 
-export function parseInventory(args: string[]): { root: string; options: RepositoryOptions } {
+export function parseInventory(args: string[]) {
   const { positionals, values, tokens } = parseArgs({ args, allowPositionals: true, tokens: true, options: {
     package: { type: 'string' }, workspace: { type: 'string' },
-    'test-script': { type: 'string' }, patch: { type: 'string' },
+    'test-script': { type: 'string' }, patch: { type: 'boolean' },
   } });
   const flags = tokens.filter(token => token.kind === 'option');
   if (flags.length !== Object.keys(values).length || positionals.length !== 1 || !positionals[0] || Object.values(values).some(value => !value) ||
       (values['test-script'] && !values.package) || (values.patch && !values['test-script'])) {
     throw new Error('Invalid inventory arguments');
   }
-  return { root: positionals[0], options: {
-    package: values.package, workspace: values.workspace, testScript: values['test-script'], patch: values.patch,
+  return { root: selectedFolder(positionals[0]), exportPatch: values.patch === true, options: {
+    package: values.package, workspace: values.workspace, testScript: values['test-script'],
   } };
 }
 
@@ -135,12 +137,16 @@ async function main(args: string[]) {
   try {
     parsed = parseInventory(args);
   } catch {
-    console.error('Usage: node src/inventory.ts <directory> [--workspace <dir>] [--package <public-name> [--test-script <name> [--patch <new-file>]]]');
+    console.error('Usage: node src/inventory.ts <relative-directory> [--workspace <dir>] [--package <public-name> [--test-script <name> [--patch]]]');
     return 2;
   }
   try {
-    const report = await reviewRepository(parsed.root, parsed.options);
-    console.log(JSON.stringify(report, null, 2));
+    const folder = await privateReview('runs');
+    const patch = parsed.exportPatch ? join(folder, 'proposal.patch') : undefined;
+    const report = await reviewRepository(parsed.root, { ...parsed.options, patch });
+    await reportReview(folder, report);
+    console.log(`${report.projects.length} projects · ${report.candidates.length} candidates · ${report.trials.length} trials · ${report.verdict}`);
+    if (patch && report.proposal) console.log('The private review folder includes proposal.patch');
     return report.verdict === 'blocked' ? 1 : 0;
   } catch {
     console.error('Could not safely read the repository, run tests or write a new patch outside the repository.');

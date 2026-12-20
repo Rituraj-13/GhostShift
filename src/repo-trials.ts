@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { privateReview } from './review-storage.ts';
 import { dirname, join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { RepositoryReview } from './inventory.ts';
@@ -52,10 +53,11 @@ async function snapshot(root: string, target: string, workspace: string, script:
 function run(cwd: string, args: string[]): Promise<number | null> {
   return new Promise(resolveExit => {
     const home = dirname(cwd);
-    const child = spawn('npm', [...args, '--ignore-scripts', '--no-audit', '--no-fund'], {
+    const npm = join(dirname(process.execPath), 'npm');
+    const child = spawn(process.execPath, [npm, ...args, '--ignore-scripts', '--no-audit', '--no-fund'], {
       detached: true, cwd, stdio: 'ignore',
       env: {
-        PATH: dirname(process.execPath) + ':/usr/bin:/bin', HOME: home, TMPDIR: home, CI: 'true', LANG: 'C',
+        PATH: '/usr/bin:/bin', HOME: home, TMPDIR: home, CI: 'true', LANG: 'C',
         npm_config_userconfig: '/dev/null', npm_config_globalconfig: join(home, 'empty-npmrc'),
         npm_config_registry: 'https://registry.npmjs.org/', npm_config_fetch_retries: '0',
       },
@@ -171,9 +173,14 @@ export async function trialUpdates(root: string, project: Project, dep: Dependen
   report.verdict = 'blocked';
   report.reason = 'Unsafe copy, unsupported dependency source or invalid lockfile.';
   if (root === '/' || root === '/tmp') return;
-  const stage = await mkdtemp('/tmp/ghostshift-review-');
+  const stage = await privateReview('.ghostshift');
   const source = join(stage, 'snapshot');
   try {
+    // npm adds ancestor .bin folders to the selected script's path. Pin the
+    // installed Node runtime here even when it lives outside the system PATH.
+    const bin = join(stage, 'node_modules', '.bin');
+    await mkdir(bin, { mode: 0o700, recursive: true });
+    await symlink(process.execPath, join(bin, 'node'));
     report.testHash = await snapshot(root, source, project.path, testScript);
     const packages = await checkLock(source);
     for (const { path } of report.projects) {

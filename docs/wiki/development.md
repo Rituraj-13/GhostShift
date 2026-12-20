@@ -37,3 +37,7 @@ The owner chose free integrations and asked for [overnight preparation](night-sh
 ## 2026-12-20 · Expanded review
 
 The owner requested all six improvements in the [overnight plan](../overnight/spec.md). For `GhostShift@908814a40454`, Tirion generated TypeScript for the pin proposal contract, finding-based routing and display checks using the approved account. Codex reviewed and integrated these changes, implemented the data sources, scheduling, package trials, dashboard, documentation and tests, and exercised the [recovery workflow](verification.md#2026-12-20--interrupted-package-comparison). The scope excluded paid integrations and the official six-hour launch.
+
+## 2026-12-20 · Release selection
+
+In [GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc), Tirion contributed the repository agent instructions and the retry policy for idempotent reads. The first Observer stopped because it received the baseline without an eligible release. With the allowed release supplied, Observer chose investigation, Investigator proposed semver 7.6.3, and Verifier approved local review. The three requests used the existing ChatGPT profile. The proposed lockfile and manifest patch matched a separate test run byte for byte. The source and manifest checksums remained unchanged. See [repository discovery](maintenance.md#2026-12-20--repository-discovery).

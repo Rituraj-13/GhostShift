@@ -57,3 +57,7 @@ The official six-hour attempt remained deferred. The [offline recovery](verifica
 The [pre-proposal regression](maintenance.md#2026-12-20--before-and-after-the-proposal) in `GhostShift@79267531afe1` resolved the missing-evidence problem recorded above. All 105 tests passed. The live diagnostic completed in about 110 seconds including the model requests and a 60,002 ms workload. Each of the six Tirion requests recorded a single provider attempt. The running dashboard refreshed automatically during the test. Both desktop and mobile layouts showed the final decision and linked evidence.
 
 The [Cloud check](quality.md#2026-12-20--diagnostic-revision) applied only to the public revision. The timeline, decision records and local changes remained private. The [separate recovery test](verification.md#2026-12-20--interrupted-package-comparison) and this short diagnostic supplied no six-hour result. The owner deferred that attempt.
+
+## 2026-12-20 · Additional preparation
+
+On [GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) the owner reserved the continuous attempt for later. The [repository review](maintenance.md#2026-12-20--repository-discovery), local tests and short diagnostics were separate from the six-hour evidence. The [draft permission](quality.md#2026-12-20--draft-review) covered only the p-map and ms manifests.

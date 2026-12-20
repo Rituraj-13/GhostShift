@@ -49,3 +49,7 @@ In `GhostShift@1f98bc5f8bf1`, a stop after the first candidate batch left five c
 On `GhostShift@908814a40454` an offline service rehearsal stopped immediately after the first package decision. Recovery restored five stages and the ms review. The remaining comparison ran once. Both logs were preserved with separate 20-batch and 60-batch segments. The recovered decision included two local recommendations and three rejected upgrades. Its exported manifest diff passed `git apply --check`. No model calls were made.
 
 The [instructions](../../README.md#interrupt-and-resume) separated diagnostic recovery from the [official attempt](night-shift.md).
+
+## 2026-12-20 · Review memory
+
+[GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) passed 130 tests. An offline monitored rehearsal ranked display packages after 20 readings. The [review order](../../README.md#prepare-an-uninterrupted-night-shift) used matching findings, observed failures and confirmed prior rejections. A matching rejection prompted a search for counterevidence. Mode, duration, revision, findings, measurements, tests and pins constrained reuse. Approvals still needed new trials. Public reads could retry transient failures twice. Uncertain model dispatches remained blocked.

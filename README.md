@@ -81,7 +81,7 @@ Vortex readiness reports that analysis is available. A completed [Vortex review]
 
 ## Inspect a repository
 
-Point GhostShift at a local npm project. The first command lists direct dependencies, scripts, npm workspaces and locked versions offline. The second sends the chosen public package name to npm and ranks up to two stable candidates. The third tests the baseline and the preferred release, then tries the alternate if needed.
+The first command lists direct dependencies, scripts, npm workspaces and locked versions offline. The second sends the chosen public package name to npm and ranks up to two stable candidates. The third tests the baseline and the preferred release, then tries the alternate if needed. Each command prints the location of its private `review.json` in GhostShift’s `runs` folder.
 
 ```sh
 npm run inventory -- examples/rollout
@@ -91,11 +91,13 @@ npm run inventory -- examples/rollout --package semver --test-script test:rollou
 
 Use `--workspace packages/worker` to select a discovered workspace. Tests require an npm v2 or v3 lockfile, public dependencies and a passing baseline. **Only run scripts you trust.** Installation can contact the public registry for the dependency graph. Installation hooks and pre/post scripts are disabled. The selected test still executes on your machine. Each trial gets a fresh copy with a 100 MiB source limit and a 90-second timeout per command. Unsupported sources or a missing install hold the proposal.
 
-For an exact pin, ask Observer, Investigator and Verifier to review the results using up to three Tirion requests. Use a new output filename outside the target repository.
+For a different repository, change into its directory and run `node /path/to/GhostShift/src/inventory.ts .` using the actual script path. The CLI accepts the working directory or a visible subdirectory. It rejects absolute paths, parent traversal and symlinked targets. Keep the GhostShift installation separate from the project being tested.
+
+For an exact pin, ask Observer, Investigator and Verifier to review the results using up to three Tirion requests. Use the private folder printed by the command in place of `review-ID`.
 
 ```sh
-npm run assess -- examples/rollout --package semver --test-script test:rollout --patch rollout.patch --tirion
-git apply --check --directory=examples/rollout rollout.patch
+npm run assess -- examples/rollout --package semver --test-script test:rollout --patch --tirion
+git apply --check --directory=examples/rollout runs/review-ID/proposal.patch
 ```
 
 Only the selected name, versions, test identity, outcomes and handoff metadata go to the model. A verified decision exports the manifest and lockfile diff locally. The December 20 trial of the [rollout policy](examples/rollout/window.test.mjs) selected semver 7.6.3 from 7.6.1. Both passed the same stable-release and prerelease checks. This is a compatibility result on the selected tests. The overnight workload has a stricter requirement for measured improvement.

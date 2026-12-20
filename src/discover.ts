@@ -1,21 +1,9 @@
-import { lstat, link, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { privateReview, reportReview } from './review-storage.ts';
 import { reviewWithAgents } from './discovery.ts';
 import { parseInventory, reviewRepository } from './inventory.ts';
 import { complete } from './tirion.ts';
-
-async function acquireStage(root: string, destination: string) {
-  const parent = dirname(destination);
-  const inside = destination.startsWith(await realpath(root) + sep);
-  if (inside || await realpath(parent) !== parent) throw new Error('Choose a path outside the project');
-  try {
-    await lstat(destination);
-    throw new Error('Patch already exists');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  return mkdtemp(join(parent, '.ghostshift-review-'));
-}
 
 export async function assess(args: string[]) {
   let parsed;
@@ -24,15 +12,14 @@ export async function assess(args: string[]) {
     parsed = parseInventory(args.slice(0, -1));
     if (!parsed.options.testScript) throw new Error('Missing regression script');
   } catch {
-    console.error('Usage: npm run assess -- <root> [--workspace <dir>] --package <public-name> --test-script <name> [--patch <new-file>] --tirion');
+    console.error('Usage: npm run assess -- <root> [--workspace <dir>] --package <public-name> --test-script <name> [--patch] --tirion');
     return 2;
   }
   const { root, options } = parsed;
-  const destination = options.patch && resolve(options.patch);
-  const stage = destination ? await acquireStage(root, destination) : undefined;
+  const folder = await privateReview('runs');
+  const patch = parsed.exportPatch ? join(folder, 'pending.patch') : undefined;
   let progress = 'preparing the local trials';
   try {
-    const patch = stage && join(stage, 'proposal.patch');
     const report = await reviewRepository(root, { ...options, patch });
     progress = 'validating the selected pin';
     if (report.proposal && report.proposal.spec !== report.proposal.from) {
@@ -50,18 +37,19 @@ export async function assess(args: string[]) {
     });
     progress = 'exporting the verified patch';
     const verified = decision.status === 'verified';
-    const exportPatch = !!(verified && patch && destination);
-    // A same-filesystem link publishes the complete private file only if the name is free.
-    if (verified && patch && destination) await link(patch, destination);
+    const exportPatch = verified && !!patch;
+    if (verified && patch) await rename(patch, join(folder, 'proposal.patch'));
     const { trials, testHash, reason } = report;
     const selection = { workspace: options.workspace ?? '.', script: options.testScript, package: options.package };
-    console.log(JSON.stringify({ ...decision, selection, requests, trials, testHash, testSummary: reason, exported: exportPatch }, null, 2));
+    await reportReview(folder, { ...decision, selection, requests, trials, testHash, testSummary: reason, exported: exportPatch });
+    console.log(decision.status, '·', requests, 'Tirion requests');
+    if (exportPatch) console.log('The private review folder includes proposal.patch');
     return verified ? 0 : 1;
   } catch {
     console.error('Review stopped while ' + progress + '. No automatic retry.');
     return 3;
   } finally {
-    if (stage) await rm(stage, { recursive: true, force: true });
+    if (patch) await rm(patch, { force: true });
   }
 }
 

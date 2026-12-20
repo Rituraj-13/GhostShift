@@ -155,6 +155,10 @@ test('CLI needs explicit scope for network and script execution', () => {
   assert.throws(() => parseInventory(['.', '--test-script', 'test']));
   assert.throws(() => parseInventory(['.', '--package', 'lib', '--patch', 'x']));
   assert.throws(() => parseInventory(['.', '--unknown']));
+  assert.throws(() => parseInventory(['../']));
+  assert.throws(() => parseInventory(['/']));
+  assert.throws(() => parseInventory(['.ghostshift']));
+  assert.equal(parseInventory(['examples/rollout']).root, join(process.cwd(), 'examples/rollout'));
   assert.throws(() => parseInventory(['.', '--package', 'one', '--package', 'two']));
   const { options } = parseInventory(['.', '--test-script', 'test', '--package', 'lib']);
   assert.equal(options.testScript, 'test');

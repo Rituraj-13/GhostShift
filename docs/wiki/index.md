@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-20 · Repository review
+
+[GhostShift@543064335ab3](https://github.com/Rituraj-13/GhostShift/commit/543064335ab3aea28dad43a921cf0cfe618827dc) added a separate [repository command](maintenance.md#2026-12-20--repository-discovery), [adaptive planning](verification.md#2026-12-20--review-memory), and [candidate verification](quality.md#2026-12-20--draft-review). The [release selection test](development.md#2026-12-20--release-selection) used all three Omega roles with Tirion.
+
 ## 2026-12-20 · Six live handoffs
 
 The [live diagnostic](night-shift.md#2026-12-20--verified-live-diagnostic) on [GhostShift@79267531afe1](https://github.com/Rituraj-13/GhostShift/commit/79267531afe10ae448682a26f22ce1795ea8c3f1) completed six Tirion handoffs, recommended two local changes and rejected three alternatives. Its one-minute workload remained separate from the official attempt.
