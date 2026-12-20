@@ -12,6 +12,10 @@
     "ghostshift": "node src/cli.ts",
     "demo": "node src/cli.ts shift --offline",
     "quality": "node src/quality.ts",
+    "preflight": "/bin/sh scripts/night.sh check",
+    "night:rehearse": "/bin/sh scripts/night.sh rehearse",
+    "night:start": "/bin/sh scripts/night.sh start",
+    "night:status": "/usr/bin/journalctl --user --unit=ghostshift-night.service --no-pager --lines=18 --output=cat",
     "check": "npm run build && node --test tests/*.test.ts"
   },
   "dependencies": {

@@ -14,12 +14,23 @@ export type Endurance = {
   peakRssBytes: number; startedAt: string; finishedAt: string; log: string; sha256: string;
 };
 
+export type EnduranceProgress = Pick<Endurance, 'batches' | 'calls' | 'finishedAt' | 'peakRssBytes' | 'maxRetained'>;
+
 const maxGap = 5000;
+// Leave room for scheduling jitter between clock samples, but reject suspend
+// or a wall-clock step even when individual batches remain under the gap limit.
+const maxClockSkewMs = 250;
 const maxRowBytes = 384; // Under 8 MiB at 21,600 batches.
 const maxRss = 256 * 1024 * 1024;
 
 function requireEvidence(valid: unknown): asserts valid {
   if (!valid) throw new Error('Invalid or incomplete endurance evidence');
+}
+
+function utcMillis(timestamp: string) {
+  const ms = Date.parse(timestamp);
+  requireEvidence(Number.isFinite(ms) && new Date(ms).toISOString() === timestamp);
+  return ms;
 }
 
 // Use the same checks on live output and persisted evidence. A retry must start
@@ -31,12 +42,14 @@ function evidence(seconds: number, log: string) {
   const hash = createHash('sha256');
   let pid: number | undefined;
   let batches = 0, calls = 0, maxRetained = 0, peakRssBytes = 0, elapsedMs = 0;
-  let startedAt = '', finishedAt = '';
+  let startedAt = '', finishedAt = '', wallElapsedMs = 0;
   return {
     record(line: string, sourcePid?: number) {
       requireEvidence(Buffer.byteLength(line) + 1 <= maxRowBytes && batches < seconds);
       const row: unknown = JSON.parse(line);
-      requireEvidence(isRecord(row) && row.batch === batches + 1 && row.calls === 30
+      // Only accept the worker's compact JSON. Duplicate keys can hide conflicting counts.
+      requireEvidence(isRecord(row) && Object.keys(row).length === 12 && JSON.stringify(row) === line
+        && row.batch === batches + 1 && row.calls === 30
         && row.steady === 20 && row.burst === 7 && row.retained === 0
         && typeof row.pid === 'number' && Number.isSafeInteger(row.pid) && row.pid > 0
         && typeof row.rss === 'number' && Number.isSafeInteger(row.rss) && row.rss > 0
@@ -47,8 +60,11 @@ function evidence(seconds: number, log: string) {
         && typeof row.elapsedMs === 'number' && Number.isSafeInteger(row.elapsedMs));
       pid ??= sourcePid ?? row.pid;
       startedAt ||= row.startedAt;
-      const wallGap = Date.parse(row.finishedAt) - Date.parse(finishedAt || startedAt);
-      requireEvidence(row.pid === pid && row.startedAt === startedAt && wallGap > 0 && wallGap <= maxGap
+      const wallMs = utcMillis(row.finishedAt) - utcMillis(startedAt);
+      requireEvidence(row.pid === pid && row.startedAt === startedAt
+        && wallMs > wallElapsedMs && wallMs - wallElapsedMs <= maxGap
+        && Math.abs(wallMs - row.elapsedMs) <= maxClockSkewMs
+        && (row.batch !== seconds || wallMs >= seconds * 1000)
         && row.elapsedMs > elapsedMs && row.elapsedMs - elapsedMs <= maxGap
         && row.elapsedMs >= row.batch * 1000 && row.elapsedMs < row.batch * 1000 + maxGap);
       hash.update(line + '\n');
@@ -56,8 +72,12 @@ function evidence(seconds: number, log: string) {
       calls += row.calls;
       maxRetained = Math.max(maxRetained, row.retained);
       peakRssBytes = Math.max(peakRssBytes, row.peakRssBytes);
+      wallElapsedMs = wallMs;
       elapsedMs = row.elapsedMs;
       finishedAt = row.finishedAt;
+      if (batches % 60 === 0 || batches === seconds) {
+        return { batches, calls, finishedAt, peakRssBytes, maxRetained };
+      }
     },
     summary(): Endurance {
       requireEvidence(batches === seconds);
@@ -67,7 +87,8 @@ function evidence(seconds: number, log: string) {
   };
 }
 
-export async function runEndurance(directory: string, seconds: number): Promise<Endurance> {
+export async function runEndurance(directory: string, seconds: number,
+  onProgress?: (point: EnduranceProgress) => void): Promise<Endurance> {
   const log = `endurance-${randomUUID()}.jsonl`;
   const progress = evidence(seconds, log);
   const output = await open(join(directory, log), 'wx', 0o600);
@@ -90,9 +111,10 @@ export async function runEndurance(directory: string, seconds: number): Promise<
         partial = lines.pop()!;
         requireEvidence(Buffer.byteLength(partial) < maxRowBytes);
         for (const line of lines) {
-          progress.record(line, child.pid);
+          const point = progress.record(line, child.pid);
           await output.writeFile(line + '\n');
           watchdog.refresh();
+          if (point) onProgress?.(point);
         }
       }
       if (await closed !== 0 || failed) throw new Error('Endurance worker failed or exceeded its deadline');
@@ -117,9 +139,16 @@ export async function verifyEndurance(directory: string, summary: Endurance): Pr
     requireEvidence(info.isFile() && info.nlink === 1 && info.uid === process.getuid!()
       && !(info.mode & 0o077) && info.size <= summary.seconds * maxRowBytes);
     const bytes = Buffer.alloc(info.size + 1);
-    const { bytesRead } = await file.read(bytes);
-    requireEvidence(bytesRead === info.size && bytes[bytesRead - 1] === 10);
-    for (const line of bytes.toString('utf8', 0, bytesRead - 1).split('\n')) progress.record(line);
+    // A single read may return only part of a multi-megabyte log. Leave one
+    // byte of headroom to catch an append past the size checked above.
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    requireEvidence(offset === info.size && bytes[offset - 1] === 10);
+    for (const line of bytes.toString('utf8', 0, offset - 1).split('\n')) progress.record(line);
     assert.deepEqual(progress.summary(), summary, 'Endurance summary does not match log');
   } finally { await file.close(); }
 }

@@ -1,12 +1,34 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readCloudGate } from './cloud-gate.ts';
+import { readCloudGate, type CloudGate } from './cloud-gate.ts';
 import { projectPaths } from './local.ts';
 import { isRecord } from './model.ts';
 import { vortex } from './tirion.ts';
 
 const root = fileURLToPath(projectPaths().root);
 const repository = 'Rituraj-13/GhostShift';
+
+export interface QualityOptions {
+  project?: string;
+  region?: string;
+  requireVortex?: boolean;
+  request?: typeof fetch;
+  checkBinding?: typeof vortex;
+  checkCheckout?: (tree: string) => boolean;
+}
+
+export interface QualityReport {
+  ok: boolean;
+  repository: string;
+  project: string;
+  region: 'eu' | 'us';
+  main: Awaited<ReturnType<typeof publicMain>> | null;
+  matches: boolean;
+  gate: CloudGate | null;
+  vortex: Awaited<ReturnType<typeof vortex>> & { required: boolean };
+}
+
+class QualityUsageError extends Error {}
 
 function gitId(value: unknown) {
   const id = typeof value === 'string' && /^[a-f0-9]{40}$/u.exec(value)?.[0];
@@ -30,44 +52,71 @@ function checkoutMatches(tree: string) {
     cwd: root, env: { PATH: '/usr/bin:/bin', LANG: 'C', GIT_OPTIONAL_LOCKS: '0' },
     encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
   }).trim();
-  try {
-    return git('rev-parse', 'HEAD^{tree}') === tree && git('status', '--porcelain') === '';
-  } catch { return false; }
+  return git('rev-parse', 'HEAD^{tree}') === tree &&
+    git('status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none') === '';
 }
 
-function bindingStatus(binding: Awaited<ReturnType<typeof vortex>>, project: string) {
-  if (binding.ready && binding.project === project) return { ready: true, project, reason: 'Vortex is ready' };
-  const reason = binding.ready ? 'Vortex project mismatch' : [
-    'Vortex environment is incomplete or invalid', 'Vortex project mismatch', 'Vortex is disabled',
-    'Vortex is not configured', 'Vortex is not ready',
-  ].find(message => message === binding.reason) ?? 'Vortex status unavailable';
-  return { ready: false, project: null, reason };
+async function bindingStatus(checkBinding: typeof vortex, project: string) {
+  try {
+    const binding = await checkBinding(root, project);
+    if (binding.ready === true && binding.project === project) return { ready: true, project, reason: 'Vortex is ready' };
+    const reason = binding.ready ? 'Vortex project mismatch' : [
+      'Vortex environment is incomplete or invalid', 'Vortex project mismatch', 'Vortex is disabled',
+      'Vortex is not configured', 'Vortex is not ready',
+    ].find(message => message === binding.reason) ?? 'Vortex status unavailable';
+    return { ready: false, project: null, reason };
+  } catch {
+    return { ready: false, project: null, reason: 'Vortex status unavailable' };
+  }
+}
+
+export async function assessQuality({
+  project = process.env.SONAR_PROJECT_KEY ?? 'Rituraj-13_GhostShift',
+  region = process.env.SONAR_REGION ?? 'eu',
+  requireVortex = false, request = fetch, checkBinding = vortex, checkCheckout = checkoutMatches,
+}: QualityOptions = {}): Promise<QualityReport> {
+  if ((region !== 'us' && region !== 'eu') || typeof project !== 'string' || !/^[A-Za-z0-9_.:-]{1,256}$/u.test(project)) {
+    throw new QualityUsageError('Check SONAR_PROJECT_KEY and SONAR_REGION (eu or us).');
+  }
+  const [connection, main] = await Promise.all([
+    bindingStatus(checkBinding, project), publicMain(request).catch(() => null),
+  ]);
+  const gate = main ? await readCloudGate(project, main.revision, region, request) : null;
+  let matches: boolean;
+  try {
+    matches = main !== null && checkCheckout(main.tree) === true;
+  } catch {
+    matches = false;
+  }
+  const ok = matches && gate?.ok === true && (!requireVortex || connection.ready);
+  return { ok, repository, project, region, main, matches, gate, vortex: { required: requireVortex, ...connection } };
+}
+
+function usage(message: string) {
+  console.error(`Usage: npm run quality -- [--json] [--require-vortex]. ${message}`);
+  return 2;
 }
 
 export async function quality(args: string[], {
-  project = process.env.SONAR_PROJECT_KEY ?? 'Rituraj-13_GhostShift',
-  region = process.env.SONAR_REGION ?? 'eu',
-  request = fetch, checkBinding = vortex, checkCheckout = checkoutMatches,
   write = (text: string) => { process.stdout.write(text); },
-} = {}) {
-  if ((region !== 'us' && region !== 'eu') || !/^[A-Za-z0-9_.:-]{1,256}$/.test(project)
-    || (args.length && (args.length !== 1 || args[0] !== '--json'))) {
-    console.error('Usage: npm run quality -- [--json]. Check SONAR_PROJECT_KEY and SONAR_REGION (eu or us).');
-    return 2;
+  ...options
+}: Omit<QualityOptions, 'requireVortex'> & { write?: (text: string) => void } = {}) {
+  if (new Set(args).size !== args.length || args.some(arg => arg !== '--json' && arg !== '--require-vortex')) {
+    return usage('Unknown or duplicate option.');
   }
-  const [binding, main] = await Promise.all([
-    checkBinding(root, project), publicMain(request).catch(() => null),
-  ]);
-  const gate = main ? await readCloudGate(project, main.revision, region, request) : null;
-  const matches = main !== null && checkCheckout(main.tree);
-  const connection = bindingStatus(binding, project);
-  const ok = matches && connection.ready && gate?.ok === true;
-  const report = { ok, repository, project, region, main, matches, gate, vortex: connection };
+  let report: QualityReport;
+  try {
+    report = await assessQuality({ ...options, requireVortex: args.includes('--require-vortex') });
+  } catch (error) {
+    if (!(error instanceof QualityUsageError)) throw error;
+    return usage(error.message);
+  }
+  const { ok, project, main, matches, gate, vortex: connection } = report;
   const output = args.includes('--json') ? JSON.stringify(report) : [
     `GitHub · ${repository} main · ${main?.revision ?? 'unavailable'}`,
     `Checkout · ${matches ? 'matches public main' : 'could not verify a clean match'}`,
     `SonarQube Cloud · ${gate?.status ?? 'UNKNOWN'} · ${gate?.reason ?? 'No public revision to check'}`,
-    `Tirion · ${connection.reason} · expected project ${project}`,
+    `Tirion Vortex (${connection.required ? 'required' : 'optional'}) · ${connection.reason} · expected project ${project}`,
     `Integration checks · ${ok ? 'passed' : 'incomplete'}`,
   ].join('\n');
   write(`${output}\n`);

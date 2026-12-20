@@ -11,7 +11,7 @@ import { isRecord, scenarios, versions, valid } from './model.ts';
 import { buildResults } from './presentation.ts';
 import { renderMarkdown, renderReport } from './report.ts';
 import { checkSample, verifySample } from './sample.ts';
-import { runEndurance, verifyEndurance, type Endurance } from './endurance.ts';
+import { runEndurance, verifyEndurance, type Endurance, type EnduranceProgress } from './endurance.ts';
 import { complete, vortex } from './tirion.ts';
 import { privateDirectory, runCalibration, validRunId } from './workflow.ts';
 
@@ -26,6 +26,7 @@ type Launch = Parameters<typeof runCalibration>[0];
 type SampleSummary = Awaited<ReturnType<typeof verifySample>>;
 type Matrix = ReturnType<typeof buildResults>;
 type Options = { mode: Mode; runId?: string; maxCalls?: number; seconds?: number };
+type Monitor = { batch: (point: EnduranceProgress) => void; stage: (event: Decision['events'][number]) => void };
 interface CallReceipt {
   stage: string; sessionPrefix: string; requests: number;
   inputTokens?: number; outputTokens?: number; providerAttempts?: number;
@@ -209,7 +210,8 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     && (mode === 'offline' ? d.maxCalls === 0 : Number.isInteger(d.maxCalls) && d.maxCalls >= 1 && d.maxCalls <= 10)
     && d.receipts.length <= d.calls && d.receipts.every(r => r.requests === 1 && /^sess_[a-f0-9]{1,10}$/.test(r.sessionPrefix)));
   const done = d.events.length;
-  requireEvidence(done <= stages.length && d.events.every((e, i) => e.stage === stages[i] && Number.isFinite(Date.parse(e.at)))
+  requireEvidence(done <= stages.length && d.events.every((e, i) => e.stage === stages[i] && Number.isFinite(Date.parse(e.at))
+    && (i === 0 || Date.parse(e.at) >= Date.parse(d.events[i - 1].at)))
     && !!d.baseline === (done >= 1) && !!d.candidate === (done >= 5)
     && !!d.endurance === (Boolean(d.seconds) && done >= 6)
     && (d.status !== 'verified' || (done === stages.length && state.checkpoint?.phase === 'finished')));
@@ -241,7 +243,9 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     }
   }
   if (d.endurance) {
-    requireEvidence(d.endurance.seconds === d.seconds);
+    requireEvidence(d.endurance.seconds === d.seconds
+      && Date.parse(d.endurance.startedAt) >= Date.parse(d.events[4].at)
+      && Date.parse(d.endurance.finishedAt) <= Date.parse(d.events[5].at));
     const out = join(root, 'runs', runId);
     await privateDirectory(out, false);
     await verifyEndurance(out, d.endurance);
@@ -283,7 +287,7 @@ async function review(state: State, stage: Review, folder: string, save: () => P
   });
 }
 
-async function runStages(state: State, folder: string, launch: Launch, save: () => Promise<void>) {
+async function runStages(state: State, folder: string, launch: Launch, save: () => Promise<void>, monitor?: Monitor) {
   const d = state.decision;
   const stages = stageList(d.seconds);
   if (d.status !== 'incomplete') return;
@@ -335,9 +339,10 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
       } else if (stage === 'endurance') {
         requireEvidence(d.seconds && d.candidate?.version === '7.0.6' && confirmed(d.baseline, d.candidate, d.matrix));
         const out = join(root, 'runs', d.runId);
-        const summary = await runEndurance(out, d.seconds);
+        const summary = await runEndurance(out, d.seconds, monitor?.batch);
         await verifyEndurance(out, summary);
-        requireEvidence(summary.seconds === d.seconds && summary.maxRetained === 0);
+        requireEvidence(summary.seconds === d.seconds && summary.maxRetained === 0
+          && Date.parse(summary.startedAt) >= Date.parse(d.events[4].at) && Date.parse(summary.finishedAt) <= Date.now());
         d.endurance = summary;
         outcome = `${summary.calls} candidate calls across ${summary.batches} batches`;
       } else {
@@ -354,8 +359,10 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
           d.reason = `${stage} returned ${outcome}`;
         }
       }
-      d.events.push({ stage, at: new Date().toISOString(), outcome });
+      const event = { stage, at: new Date().toISOString(), outcome };
+      d.events.push(event);
       await save();
+      monitor?.stage(event);
       requireEvidence(d.status === 'incomplete');
       return { stage };
     },
@@ -371,7 +378,7 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
   }
 }
 
-async function runShift(options: Options, runId: string, launch: Launch) {
+async function runShift(options: Options, runId: string, launch: Launch, monitor?: Monitor) {
   const mode = options.mode;
   const base = join(root, '.ghostshift', 'shifts');
   const folder = join(base, runId);
@@ -404,13 +411,22 @@ async function runShift(options: Options, runId: string, launch: Launch) {
       await atomic(join(out, 'events.jsonl'), d.events.map(event => JSON.stringify({ runId, mode, ...event }) + '\n').join(''));
     };
     await save();
-    await runStages(state, folder, launch, save);
+    await runStages(state, folder, launch, save, monitor);
     await save();
     await atomic(join(out, 'decision.json'), JSON.stringify(d, null, 2) + '\n');
     await atomic(join(out, 'report.html'), renderReport(d));
     await atomic(join(out, 'report.md'), renderMarkdown(d));
     return d;
   } finally { await lock.close(); }
+}
+
+// The supervised entry point always creates a new shift. A resume is useful for
+// recovery demonstrations but cannot extend a continuous run record.
+export async function startMonitoredShift(runId: string, live: boolean, launch: Launch, monitor: Monitor) {
+  requireEvidence(validRunId(runId));
+  const options: Options = live ? { mode: 'local', maxCalls: 6, seconds: 21_600 }
+    : { mode: 'offline', maxCalls: 0, seconds: 60 };
+  return runShift(options, runId, launch, monitor);
 }
 
 export async function shiftMain(args: string[], launch: Launch): Promise<number> {
@@ -430,7 +446,7 @@ export async function shiftMain(args: string[], launch: Launch): Promise<number>
       `${d.trials}/32 trials | ${d.handoffs.length}/4 handoffs | ${d.calls}/${d.maxCalls} model calls`,
       ...[d.baseline, d.candidate].flatMap(s => s ? [`p-map ${s.version} | retained [${s.retained.join(', ')}]`] : []),
       ...(d.endurance ? [`Candidate endurance | ${d.endurance.calls} calls over ${d.endurance.elapsedMs} ms | runs/${runId}/${d.endurance.log}`] : []),
-      `${d.vortex.reason} | Production and review blocked`,
+      `Optional Vortex · ${d.vortex.reason} | Production and review blocked`,
       `runs/${runId}/decision.json`, `runs/${runId}/report.md`, `runs/${runId}/report.html`,
     ].join('\n'));
     return d.status === 'verified' ? 0 : d.status === 'blocked' ? 1 : 3;

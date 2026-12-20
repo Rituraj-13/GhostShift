@@ -70,7 +70,7 @@ function audit(d: Decision) {
     </details>
     <details><summary>Run details and receipts</summary>
       <p>Run <code>${escape(d.runId)}</code> · Calibration <code>${escape(d.calibrationRunId ?? '—')}</code></p>
-      <p>Vortex · ${d.vortex.ready ? 'Ready' : 'Unavailable'} · ${escape(d.vortex.project ?? '—')} · ${escape(d.vortex.reason)}</p>
+      <p>Optional Vortex · ${d.vortex.ready ? 'Ready' : 'Unavailable'} · ${escape(d.vortex.project ?? '—')} · ${escape(d.vortex.reason)}</p>
       ${[d.baseline, d.candidate].map(s => s ? `<p><strong>p-map ${escape(s.version)}</strong><br>
         Test <code>${escape(s.testHash)}</code><br>Manifest <code>${escape(s.manifestHash)}</code></p>` : '').join('')}
       ${d.receipts.map(r => `<p><strong>${escape(r.stage)}</strong> · Session prefix <code>${escape(r.sessionPrefix)}</code>
@@ -252,13 +252,18 @@ export function renderReport(decision: Decision): string {
     The maximum added listener count after each batch was ${count(decision.endurance.maxRetained)}.
     Peak resident memory was ${count(Math.ceil(decision.endurance.peakRssBytes / 1048576))} MiB.</p>
     <p class="note">${escape(decision.endurance.startedAt)} to ${escape(decision.endurance.finishedAt)} ·
-    ${decision.endurance.seconds < 21600 ? 'Short diagnostic run' : 'Six-hour candidate run'} ·
+    ${enduranceLabel(decision)} ·
     ${/^endurance-[0-9a-f-]{36}\.jsonl$/.test(decision.endurance.log) ? `<a href="${escape(decision.endurance.log)}">Batch log ↗</a>` : ''}</p>
   </section>` : ''}
   ${audit(decision)}
 </main>
 <footer>GhostShift · Night Shift morning brief <span>Listener counts cannot establish retained bytes.</span></footer>
 </body></html>`;
+}
+
+function enduranceLabel(d: Decision) {
+  if (d.endurance?.seconds !== 21_600) return 'Short diagnostic run';
+  return d.mode === 'local' ? 'Six-hour candidate run' : 'Six-hour offline test';
 }
 
 // Keep the portable summary limited to host measurements and the tested dependency change.
@@ -295,7 +300,7 @@ export function renderMarkdown(d: Decision): string {
     skipMiddle(d) ? '**Why skip 7.0.3 and 7.0.5?** ' + middleNote : missingNote, '');
   if (d.endurance) lines.push('## Candidate endurance', '',
     `${count(d.endurance.calls)} calls in ${count(d.endurance.batches)} batches over ${count(d.endurance.elapsedMs)} ms. The maximum number of added listeners after drain was ${count(d.endurance.maxRetained)}.`,
-    d.endurance.seconds < 21600 ? 'Short diagnostic run.' : 'Six-hour candidate run.', '');
+    enduranceLabel(d) + '.', '');
   lines.push('Listener counts cannot establish retained bytes. [Full report](report.html) · [Decision data](decision.json)', '');
   return lines.join('\n');
 }

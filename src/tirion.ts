@@ -80,6 +80,35 @@ function profilePath(raw: string, home: string): string {
   return path;
 }
 
+async function workspaceProfile(env: ReturnType<typeof environment>) {
+  const config = await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), env);
+  return profilePath(config.stdout, env.HOME);
+}
+
+// Inspect the same workspace and minimal environment as complete(). Never return
+// the CLI's account metadata, token details, paths or raw diagnostics.
+export async function checkTirion() {
+  const env = environment();
+  const profile = await workspaceProfile(env).then(() => true, () => false);
+  try {
+    const { stdout } = await run(['auth', 'status', 'chatgpt', '--json'], process.cwd(), env);
+    const result = object(JSON.parse(stdout));
+    const { slot, statuses } = object(result.data);
+    if (result.schema !== 1 || result.command !== 'auth.status' || slot !== 'primary' ||
+        !Array.isArray(statuses) || statuses.length !== 1) return { profile, signedIn: false, coversShift: false };
+    const auth = object(statuses[0]);
+    const expires = object(auth.oauth_token).expires_at;
+    const remaining = typeof expires === 'string' ? Date.parse(expires) - Date.now() : Number.NaN;
+    const signedIn = auth.profile === 'chatgpt' && auth.provider === 'chatgpt' && auth.section === 'openai_codex'
+      && auth.effective_source === 'oauth' && auth.oauth_configured === true && auth.status === 'ok' && remaining > 0;
+    // The final Verifier call happens after six hours of measurements. Reserve
+    // another 20 minutes for calibration and up to six bounded requests.
+    return { profile, signedIn, coversShift: signedIn && remaining >= 380 * 60_000 };
+  } catch {
+    return { profile, signedIn: false, coversShift: false };
+  }
+}
+
 function completion(raw: string): { text: string; receipt: Receipt } {
   const result = object(JSON.parse(raw));
   const outcome = object(result.outcome);
@@ -120,8 +149,7 @@ export async function complete(prompt: string, _cwd: string): Promise<{ text: st
   let cleanupFailed = false;
   try {
     const env = environment();
-    const config = await run(['config', 'explain', 'roles.build', '--json'], process.cwd(), env);
-    const settings = profilePath(config.stdout, env.HOME);
+    const settings = await workspaceProfile(env);
     reason = 'Tirion command failed';
     root = await mkdtemp(join(env.HOME, '.ghostshift-tirion-'));
     const work = `${root}/work`;

@@ -46,7 +46,7 @@ The report directory contains `report.html`, a portable `report.md`, `decision.j
 
 [GhostShift on SonarQube Cloud](https://sonarcloud.io/project/overview?id=Rituraj-13_GhostShift) tracks the public `main` branch. A first analysis can establish a baseline with status `NONE`. The check requires an explicit `OK` for the current GitHub revision.
 
-**The badge shows the Cloud gate.** The combined command below also requires Vortex in the local workspace. On December 19 the free organization passed the Cloud gate and Tirion connected to SonarQube’s MCP service. Vortex was unavailable to the organization, so the combined check correctly remained incomplete. See the [verification record](docs/wiki/quality.md#2026-12-19--live-service-checks).
+**SonarQube Cloud is required for the overnight launch. Vortex is optional.** The free organization supports the Cloud gate and Tirion’s SonarQube MCP connection. GhostShift reports Vortex availability separately. See the [verification record](docs/wiki/quality.md#2026-12-19--live-service-checks).
 
 Run the integration check from a clean checkout. It uses public, read-only APIs and the local Tirion connection. It does not start a shift, call a model, upload source or change the gate.
 
@@ -55,20 +55,38 @@ npm run quality
 npm run --silent quality -- --json
 ```
 
-The check compares the checkout tree with [GitHub main](https://github.com/Rituraj-13/GhostShift/tree/main), checks that SonarQube’s latest main analysis names that exact commit, and looks up its gate by analysis ID. It also checks for Tirion’s `vortex_analyze_changes` tool on the expected project. Exit 0 means all checks passed. Exit 1 means a check failed or evidence was unavailable. Exit 2 means invalid options. An old scan, a different project or a disabled connection stays visible.
+The check compares the clean checkout tree with [GitHub main](https://github.com/Rituraj-13/GhostShift/tree/main), checks that SonarQube’s latest main analysis names that exact commit, and looks up its gate by analysis ID. Exit 0 means all required checks passed. Exit 1 means a required check failed or evidence was unavailable. Exit 2 means invalid options. For an installation with Vortex, `npm run quality -- --require-vortex` also requires the correct project binding and the `vortex_analyze_changes` tool.
 
 For a new installation, import **only GhostShift** into [SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github). Use [automatic analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/automatic-analysis) with the existing event gate. The [scope file](.sonarcloud.properties) identifies `src` and `examples` as sources and `tests` as tests. This method does not ingest coverage reports. Avoid running a second scanner alongside it.
 
-In the repository, open Tirion and select `/config vortex`. Use the browser sign-in and select the same Cloud organization and project. Run `tirion vortex status` to confirm availability. For a different project key or region, set `SONAR_PROJECT_KEY` and `SONAR_REGION` (`eu` or `us`) for the check. The defaults are `Rituraj-13_GhostShift` and `eu`. Keep credentials in Tirion’s protected storage.
+If Vortex is available, open Tirion in the repository and select `/config vortex`. Use the browser sign-in and select the same Cloud organization and project. Run `tirion vortex status` to confirm availability. For a different project key or region, set `SONAR_PROJECT_KEY` and `SONAR_REGION` (`eu` or `us`) for the standalone quality check. The overnight preflight always checks `Rituraj-13_GhostShift` in `eu`. Keep credentials in Tirion’s protected storage.
 
 Vortex readiness reports that analysis is available. A completed [Vortex review](https://www.tirioncode.com/docs/vortex/) has its own record in Tirion. The queue agents use isolated, tool-free model sessions and never receive the SonarQube token. The GitHub gate applies to the published commit, separately from any disposable candidate workspace.
 
-### Sustained testing
+## Prepare an uninterrupted night shift
+
+Use a Linux desktop session with a running systemd user manager and permission to inhibit sleep. Keep the machine plugged in, online, logged in and the lid open. Leave the checkout and dependencies unchanged until the shift finishes. The [launcher](scripts/night.sh) uses temporary user services. Closing the terminal after a live launch leaves the service running. Logging out, rebooting or forcing suspend can interrupt it.
+
+| Command | What happens |
+| --- | --- |
+| `npm run preflight` | Tests the sleep blocker, Node and package pins, Omega, locking, private storage, Tirion role, local ChatGPT sign-in and the exact main gate. No model request. |
+| `npm run night:rehearse` | Repeats preflight and runs all seven stages, including a 60-second workload, with deterministic decisions and zero model requests. Waits for completion. |
+| `npm run night:start` | Starts a background service. It rechecks readiness before any model request, then runs the live shift with up to six ChatGPT requests. |
+| `npm run night:status` | Reads the recent live service journal. Check for a successful preflight and a fresh run ID. A service launch alone cannot establish either. |
+
+The preflight checks the local sign-in for six hours plus 20 minutes of preparation and review time. It cannot verify remaining plan allowance or future network availability. The live workflow needs four valid handoffs. Its six-request cap allows two additional attempts for formatting errors. No metered API key, Vortex entitlement or paid trial is needed.
+
+For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final Verifier decision. The Observer, Investigator and Verifier assess the evidence and authorize the trial. A timed Omega step then checks the candidate continuously, and the Verifier evaluates the result. Each minute of verified batches produces a progress entry without calling a model.
+
+Look in `runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. The private run directory is ignored by Git.
+
+If the service stops, keep the original evidence. The service never restarts automatically. Start a fresh attempt for a new six-hour interval. A resumed job can demonstrate recovery separately. An emergency stop with `systemctl --user stop ghostshift-night.service` ends the current attempt.
+
+### Short diagnostics
 
 Add `--soak-seconds N` to a new shift to put a timed workload between the pin change and the final Verifier handoff. A single long-lived process uses p-map 7.0.6. Each second it runs 20 steady calls, a burst of seven, one mapper failure and two cancellation cases. It checks listener identities after drain and records PID, elapsed time, counts, heap and resident memory. A gap over five seconds or a change in worker identity invalidates the segment. A restart begins a fresh log.
 
-- For a short recovery rehearsal, run `npm run demo -- --soak-seconds 30`.
-- For a separately authorized six-hour live attempt, use `node src/cli.ts shift --local --max-calls 6 --soak-seconds 21600`. Keep the machine awake and preserve the complete uninterrupted logs. The long workload measures the candidate only. The three live roles work around the timed Omega step, with the final Verifier evaluating its evidence.
+For a short recovery rehearsal, run `npm run demo -- --soak-seconds 30`. The ordinary `shift` command supports diagnostics and recovery. Only the monitored launcher creates a fresh `night.jsonl`.
 
 The 10-second live check in the screenshot was a diagnostic. The [event checklist](docs/wiki/night-shift.md) tracks the separate six-hour requirement and submission work.
 

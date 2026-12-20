@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { publicMain, quality } from '../src/quality.ts';
+import { assessQuality, publicMain, quality } from '../src/quality.ts';
 
 test('quality check obtains the public main commit and its exact tree without GitHub credentials', async () => {
   const sha = 'b'.repeat(40);
@@ -56,16 +56,94 @@ test('quality JSON contains one document with exact public IDs and only known ev
     main: { revision, tree: publicTree }, matches: true,
     gate: { ok: true, project, revision, url: 'https://sonarqube.us/dashboard?id=demo%3Aghostshift',
       analysisId: 'AY_1-test', status: 'OK', reason: 'The gate passed on main for the requested commit' },
-    vortex: { ready: true, project, reason: 'Vortex is ready' },
+    vortex: { required: false, ready: true, project, reason: 'Vortex is ready' },
   });
 });
 
-test('a passing gate still needs a ready binding for the exact project', async () => {
+test('unavailable and mismatched Vortex stay visible and only block strict mode', async () => {
+  for (const [checkBinding, reason] of [
+    [async () => ({ ready: true, project: 'other' + forged, reason: forged }), 'Vortex project mismatch'],
+    [async () => ({ ready: false, project: null, reason: 'Vortex is disabled' }), 'Vortex is disabled'],
+    [async () => ({ ready: false, project: null, reason: 'Vortex is not configured' }), 'Vortex is not configured'],
+    [async () => ({ ready: false, project: forged, reason: forged }), 'Vortex status unavailable'],
+    [async () => { throw new Error(forged); }, 'Vortex status unavailable'],
+    [() => { throw new Error(forged); }, 'Vortex status unavailable'],
+  ] as const) {
+    for (const required of [false, true]) {
+      const { options, output } = offline('OK');
+      const args = required ? ['--json', '--require-vortex'] : ['--json'];
+      assert.equal(await quality(args, { ...options, checkBinding }), required ? 1 : 0);
+      assert.doesNotMatch(output[0], /FORGED/);
+      const report = JSON.parse(output[0]);
+      assert.equal(report.ok, !required);
+      assert.deepEqual(report.vortex, { required, ready: false, project: null, reason });
+    }
+  }
+});
+
+test('strict mode accepts the expected binding and reports the same evidence as preflight', async () => {
   const { options, output } = offline('OK');
-  const checkBinding = async () => ({ ready: true, project: 'other' + forged, reason: forged });
-  assert.equal(await quality(['--json'], { ...options, checkBinding }), 1);
-  assert.doesNotMatch(output[0], /FORGED/);
-  assert.deepEqual(JSON.parse(output[0]).vortex, { ready: false, project: null, reason: 'Vortex project mismatch' });
+  const report = await assessQuality({ ...options, requireVortex: true });
+  assert.equal(report.ok, true);
+  assert.equal(report.vortex.required, true);
+  assert.equal(output.length, 0);
+  const cli = offline('OK');
+  assert.equal(await quality(['--require-vortex', '--json'], cli.options), 0);
+  assert.deepEqual(JSON.parse(cli.output[0]), report);
+});
+
+test('text identifies Vortex as optional by default and required on request', async () => {
+  const checkBinding = async () => ({ ready: false, project: null, reason: 'Vortex is disabled' });
+  const normal = offline('OK');
+  assert.equal(await quality([], { ...normal.options, checkBinding }), 0);
+  assert.match(normal.output[0], /Tirion Vortex \(optional\) · Vortex is disabled/);
+  assert.match(normal.output[0], /Integration checks · passed/);
+  const strict = offline('OK');
+  assert.equal(await quality(['--require-vortex'], { ...strict.options, checkBinding }), 1);
+  assert.match(strict.output[0], /Tirion Vortex \(required\) · Vortex is disabled/);
+});
+
+test('Vortex never substitutes for the exact main analysis, gate or clean checkout', async () => {
+  for (const requireVortex of [false, true]) {
+    const stale = await assessQuality({ ...offline('OK', 'b'.repeat(40)).options, requireVortex });
+    assert.equal(stale.gate?.status, 'STALE');
+    assert.equal(stale.ok, false);
+    for (const status of ['NONE', 'ERROR', 'WARN']) {
+      const failed = await assessQuality({ ...offline(status).options, requireVortex });
+      assert.equal(failed.ok, false);
+      assert.equal(failed.gate?.status, status);
+    }
+    for (const checkCheckout of [() => false, () => { throw new Error(forged); }]) {
+      const dirty = await assessQuality({ ...offline('OK').options, checkCheckout, requireVortex });
+      assert.equal(dirty.gate?.ok, true);
+      assert.equal(dirty.matches, false);
+      assert.equal(dirty.ok, false);
+      assert.doesNotMatch(JSON.stringify(dirty), /FORGED/);
+    }
+  }
+});
+
+test('invalid flags and settings fail before any service check', async t => {
+  const { options, output } = offline('OK');
+  const request = t.mock.fn(options.request);
+  const checkBinding = t.mock.fn(options.checkBinding);
+  const stderr = t.mock.method(console, 'error', () => {});
+  const probes = { ...options, request, checkBinding };
+  for (const args of [['--json', '--json'], ['--require-vortex', '--require-vortex'], ['--json', '--unknown'],
+    ['--require-vortex=false'], ['--skip-sonar'], [forged]]) {
+    assert.equal(await quality(args, probes), 2);
+  }
+  for (const settings of [{ project: forged }, { region: 'invalid' }]) {
+    assert.equal(await quality([], { ...probes, ...settings }), 2);
+    await assert.rejects(assessQuality({ ...probes, ...settings }), /SONAR_PROJECT_KEY/);
+  }
+  for (const call of stderr.mock.calls) {
+    assert.match(call.arguments[0], /Usage: .*--require-vortex/);
+    assert.doesNotMatch(call.arguments[0], /FORGED/);
+  }
+  assert.equal(output.length, 0);
+  assert.equal(request.mock.callCount(), 0);
+  assert.equal(checkBinding.mock.callCount(), 0);
 });
 
 test('quality text keeps a baseline incomplete and rejects injected status lines', async () => {

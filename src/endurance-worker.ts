@@ -37,15 +37,25 @@ async function run(seconds: number) {
     assert.deepEqual(values, [1, 2, 3]);
   }
 
-  const startedAt = new Date().toISOString();
+  const wallStart = Date.now();
+  const startedAt = new Date(wallStart).toISOString();
   const start = performance.now();
+  // A timer can wake just before its deadline. Recheck both clocks before
+  // starting the burst so the last drain itself covers the requested interval.
+  async function pace(offset: number) {
+    const target = start + offset;
+    const wallTarget = wallStart + offset;
+    do {
+      await delay(Math.max(1, Math.ceil(target - performance.now()), wallTarget - Date.now()));
+    } while (performance.now() < target || Date.now() < wallTarget);
+  }
+
   for (let batch = 1; batch <= seconds; batch++) {
     calls = 0;
     // Absolute deadlines prevent accumulating timer drift over a six-hour run.
     for (let i = 1; i <= 20; i++) {
       await ordered();
-      const target = start + (batch - 1) * 1000 + i * 50;
-      await delay(Math.max(1, Math.ceil(target - performance.now())));
+      await pace((batch - 1) * 1000 + i * 50);
     }
     const steady = calls;
     await Promise.all(Array.from({ length: 7 }, ordered));
