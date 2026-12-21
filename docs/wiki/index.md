@@ -1,5 +1,9 @@
 # GhostShift decision history
 
+## 2026-12-21 · Draft checks and morning decisions
+
+[GhostShift@f07bba2](https://github.com/Rituraj-13/GhostShift/tree/f07bba2eb1f8508aaf4321c19e8515770188da5a) added a scheduled repository job, a printable handover and read-only draft verification. See the [evidence and reproduction steps](../overnight/finalist.md).
+
 ## 2026-12-20 · Partial fixes
 
 [GhostShift@ba91453e5ea3](https://github.com/Rituraj-13/GhostShift/commit/ba91453e5ea320d731e29cb13c9df322acb0b729) blocked a proposal that still retained listeners. The [disagreement record](verification.md#2026-12-20--partial-improvement) explains why the agent’s edit choices need the same eligibility policy as the host.

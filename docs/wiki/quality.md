@@ -51,3 +51,7 @@ The [live diagnostic](night-shift.md#2026-12-20--verified-live-diagnostic) used 
 ## 2026-12-20 · Quality recheck
 
 The gate blocked `GhostShift@543064335ab3` with eleven findings. [GhostShift@22b93b8d7d43](https://github.com/Rituraj-13/GhostShift/commit/22b93b8d7d434c5e0be327be0b07a4af35638f9a) constrained directory selection, moved reports to private files, read the known candidate ref instead of constructing API paths from responses, and isolated the npm runtime. The unchanged gate passed all five conditions with zero unresolved findings. The full suite passed 130 tests. A fresh [rollout check](maintenance.md#2026-12-20--repository-discovery) used three Tirion requests. Its test identity and diff matched an independent npm trial.
+
+## 2026-12-21 · Independent check producers
+
+[GhostShift@e1e14ed](https://github.com/Rituraj-13/GhostShift/commit/e1e14edaa3e64c986b3dbea18971f1c4d10b229f) ran the first [read-only GitHub Actions job](https://github.com/Rituraj-13/GhostShift/actions/runs/50718494587). [GhostShift@f07bba2](https://github.com/Rituraj-13/GhostShift/commit/f07bba2eb1f8508aaf4321c19e8515770188da5a) passed the suite and Cloud analysis `1e1947be-1803-4d30-8ff5-0626866efa5c` with no open findings. The stale draft was held separately. The [walkthrough](../overnight/finalist.md) explains the original S2871 fixes and Tirion follow-up.

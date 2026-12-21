@@ -14,7 +14,7 @@ export function proofFor(report: Report): NonNullable<Handover['proof']> {
     reason: report.reason ?? 'Incomplete check evidence. Keep changes local.' };
   const source = report.provenance === 'original' ? 'Original candidate commit' : 'Same files, separate run';
   return { pr: 1, sha: report.sha!, status: 'pass',
-    reason: source + '. Tests and SonarQube passed on this head. Review the two pins manually.' };
+    reason: source + '. Tests and SonarQube passed on this head. Review p-map and ms before merging.' };
 }
 
 function memory(d: Decision, job?: WatchEvidence) {
@@ -42,13 +42,14 @@ export function buildBrief(desk: Desk, d: Decision, job?: WatchEvidence, report?
     role + ' × ' + actors.filter(h => h.role === role).length).join(' · ');
   const proof = report && proofFor(report);
   const held = [...changes('held'), ...changes('pending')];
-  if (job && !job.repeat?.confirmed) held.push(job.package + ' · ' + job.reason);
+  if (job && (job.status === 'hold' || !job.repeat?.confirmed)) held.push(job.package + ' · ' + job.reason);
   if (proof?.status === 'hold') held.push('Draft #1 · Check the current head and required checks before review.');
   return {
     mode: desk.mode, status: verified ? 'verified' : 'incomplete', runId: desk.runId,
     log: desk.recoveryLog ?? 'night.jsonl', roles: 'Omega handoffs · ' + roles, seconds: desk.seconds,
     startedAt: d.endurance?.startedAt ?? desk.startedAt, finishedAt: d.endurance?.finishedAt ?? desk.at,
     calls: desk.calls, requests: d.endurance?.calls ?? 0, peak: desk.peakRssBytes / 1048576,
+    analysis: desk.analysisId, retained: d.endurance?.maxRetained, repositoryEvidence: !!job,
     batches: desk.completed, revision: desk.revision, accepted: changes('accepted'), rejected: changes('rejected'),
     held, plan: d.portfolio?.plan?.queue.map(j => `${j.action} ${j.name} · ${j.reason}`) ?? [],
     watch: watchSummary(job), memory: memory(d, job), proof,

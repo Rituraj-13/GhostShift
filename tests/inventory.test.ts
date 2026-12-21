@@ -55,6 +55,20 @@ test('inventory reads npm workspaces and hoisted pins offline, omitting credenti
   assert.deepEqual(await readdir(dir), ['package-lock.json', 'package.json', 'packages']);
 });
 
+test('workspaces and script names use the same numeric order and distinguish equal numeric labels', async t => {
+  const dir = await setup(t);
+  for (const name of ['job10', 'job2', 'job02']) {
+    const path = join(dir, 'packages', name);
+    await mkdir(path);
+    await writeFile(join(path, 'package.json'), JSON.stringify({
+      name, scripts: { check10: 'exit 1', check2: 'exit 1', check02: 'exit 1' },
+    }));
+  }
+  const { projects } = await reviewRepository(dir, {});
+  assert.deepEqual(projects.map(p => p.path), ['.', 'packages/job02', 'packages/job2', 'packages/job10', workspace]);
+  assert.deepEqual(projects[1].scripts, ['check02', 'check2', 'check10']);
+});
+
 test('selection uses explicit direct dependency and orders stable fixes before minor releases', async t => {
   const dir = await setup(t);
   const report = await reviewRepository(dir, plan, { request });

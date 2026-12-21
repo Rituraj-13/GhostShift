@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { projectPaths } from './local.ts';
+import { verifyEndurance } from './endurance.ts';
 import type { Decision } from './maintenance.ts';
 import { finishedNight } from './night.ts';
 import { assessQuality, publicMain } from './quality.ts';
@@ -64,6 +65,11 @@ async function verifiedRun(root: string, id: string, base: string, patch: string
     && log.every(row => row.mode === mode && row.runId === id)
     && last.event === 'complete' && last.status === 'verified' && isDeepStrictEqual(last.endurance, d.endurance)
     && finishedNight(d, mode, last.minutes), 'Expected a completed live shift or live diagnostic');
+  const minutes = log.filter(row => row.event === 'endurance');
+  requireMatch(minutes.length === last.minutes && minutes.every((row, i) =>
+    row.minute === i + 1 && row.batches === 60 * row.minute && row.calls === row.batches * 30
+    && row.maxRetained === 0), 'Missing or inconsistent worker minutes');
+  await verifyEndurance(dir, d.endurance!).catch(() => { throw new Hold('Worker samples do not match the decision'); });
   const ms = d.portfolio!.reviews.find(job => job.trial.name === 'ms');
   const changes = pins.map(({ name, from, to }) => ({ name, from, to, status: 'accepted' }));
   const edits = pins.map(({ name, from, to }) => ({ package: name, from, to }));
@@ -214,7 +220,8 @@ async function draftHead(request: typeof fetch, pr: number, plan: Plan, expected
 
 function passingCheck(checks: Checks, pr: number, sha: string, app: 'sonarqubecloud' | 'github-actions') {
   const sonar = app === 'sonarqubecloud';
-  const matches = checks.check_runs.filter(item => item.app?.slug === app && (sonar || item.name === 'GhostShift tests'));
+  const name = sonar ? 'SonarCloud Code Analysis' : 'GhostShift tests';
+  const matches = checks.check_runs.filter(item => item.app?.slug === app && item.name === name);
   const check = matches[0];
   requireMatch(matches.length === 1 && check.app?.id === (sonar ? 12526 : 15368) && check.head_sha === sha
     && Number.isSafeInteger(check.id) && check.id > 0 && check.status === 'completed' && check.conclusion === 'success'

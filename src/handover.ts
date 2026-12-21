@@ -12,6 +12,9 @@ export interface Handover {
   peak: number;
   requests: number;
   revision: string;
+  analysis: string;
+  retained?: number;
+  repositoryEvidence: boolean;
   accepted: string[];
   rejected: string[];
   held: string[];
@@ -40,7 +43,7 @@ function timing(d: Handover): string {
 
 function attempt(d: Handover): string {
   return d.mode === 'live'
-    ? 'Live mode alone does not establish official six-hour completion.'
+    ? 'Check the original log for 360 continuous minutes.'
     : 'Excluded from official six-hour attempt evidence.';
 }
 
@@ -57,6 +60,7 @@ function links(d: Handover): { label: string; url: string }[] {
   if (/^[a-f0-9]{40}$/u.test(d.revision)) refs.push({ label: 'Source', url: repo + '/commit/' + d.revision });
   if (d.proof?.pr === 1) refs.push({ label: 'Draft #1', url: repo + '/pull/1' },
     { label: 'PR analysis', url: cloud + '&pullRequest=1' }, { label: 'Checks', url: 'candidate-gate.json' });
+  if (d.repositoryEvidence) refs.push({ label: 'Repository trials', url: 'watch.json' });
   return refs;
 }
 
@@ -104,11 +108,11 @@ export function handoverHtml(d: Handover): string {
 <header><div>${mascot}<div><small>GHOSTSHIFT · MORNING HANDOVER</small><h1>Morning decisions</h1></div></div>
 <nav aria-label="Evidence"><a href="dashboard.html">Dashboard</a><a href="${logName(d)}">Run log</a></nav></header>
 <div class="attention"><strong>${html(mode(d))} · ${html(d.status)}</strong>
-<p>${html(d.watch || 'Review held changes and candidate evidence before deciding.')}</p>
-<p>${html(proof(d))}</p><small>No automatic approval. Nothing here authorizes merge or deployment.</small></div>
+<p>${html(proof(d))}</p>
+<p>${html(d.watch)}</p><small>No automatic approval. Nothing here authorizes merge or deployment.</small></div>
 <p>${html(timing(d))} · ${html(attempt(d))}</p>
 <div class="stats">${[
-  [number(d.calls), 'Model calls reserved'], [number(d.requests), 'Queue operations'],
+  [number(d.calls), 'Model attempts'], [number(d.requests), 'Queue operations'],
   [number(d.batches), 'Batches'], [number(d.peak), 'Peak RSS · MiB'],
 ].map(([value, label]) => `<p><b>${html(value!)}</b>${html(label!)}</p>`).join('')}</div>
 <div class="grid">
@@ -120,7 +124,7 @@ ${list('Review order', d.plan, 'No review order supplied.')}
 <section><h2>Continuity</h2><p>${html(d.memory || 'No continuity note supplied.')}</p>
 <p>${html(d.roles)}</p>
 <p>${links(d).map(l => `<a href="${html(l.url)}">${html(l.label)}</a>`).join(' · ')}</p></section>
-</div><footer>Run ${html(d.runId)}<br>Started ${html(d.startedAt)} · Finished ${html(d.finishedAt)}<br>Revision ${html(d.revision)}</footer>
+</div><footer>Run ${html(d.runId)}<br>Started ${html(d.startedAt)} · Finished ${html(d.finishedAt)}<br>Main ${html(d.revision)}<br>Analysis ${html(d.analysis)} · Max. extra listeners per batch ${html(String(d.retained ?? "unconfirmed"))}</footer>
 </body></html>`;
 }
 
@@ -129,15 +133,14 @@ export function handoverMarkdown(d: Handover): string {
     `## ${title}\n\n${rows.length ? rows.map(s => `- ${md(s)}`).join('\n') : 'None recorded.'}\n`;
   return [
     '# GhostShift morning brief', `${md(mode(d))} · ${md(d.status)}`,
-    '## Human attention', md(d.watch || 'Review held changes and candidate evidence.'),
-    md(proof(d)), 'No automatic approval. Nothing here authorizes merge or deployment.',
+    '## Human attention', md(proof(d)), md(d.watch), 'No automatic approval. Nothing here authorizes merge or deployment.',
     md(timing(d)), attempt(d),
-    md(`${number(d.calls)} model calls reserved · ${number(d.requests)} queue operations · ${number(d.batches)} batches · Peak ${number(d.peak)} MiB RSS`),
+    md(`${number(d.calls)} model attempts · ${number(d.requests)} queue operations · ${number(d.batches)} batches · Peak ${number(d.peak)} MiB RSS`),
     group('Held', d.held), group('Failures and incidents', d.incidents),
     group('Accepted for local review only', d.accepted), group('Rejected and rationale', d.rejected),
     group('Review order', d.plan), '## Continuity', md(d.memory || 'No continuity note supplied.'),
     md(d.roles),
-    md(`Run ${d.runId} · Started ${d.startedAt} · Finished ${d.finishedAt} · Revision ${d.revision}`),
+    md(`Run ${d.runId} · Started ${d.startedAt} · Finished ${d.finishedAt} · Main ${d.revision} · Analysis ${d.analysis} · Max. extra listeners per batch ${d.retained ?? 'unconfirmed'}`),
     '[Dashboard](dashboard.html) · [Run log](${logName(d)})',
     ...links(d).map(l => `[${l.label}](<${l.url.replace(/[<>\r\n\\]/gu, c => encodeURIComponent(c))}>)`), '',
   ].join('\n\n');

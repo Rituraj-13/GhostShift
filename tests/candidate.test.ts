@@ -60,6 +60,15 @@ function fixture(t: TestContext) {
   }).join('');
   writeFileSync(join(directory, 'proposals.patch'), patch, { mode: 0o600 });
   const edit = ({ name, from, to }: typeof changes[number]) => ({ package: name, from, to });
+  const startedAt = '2026-10-01T12:00:00.000Z';
+  const log = `endurance-${randomUUID()}.jsonl`;
+  const samples = Array.from({ length: 60 }, (_, i) => {
+    const elapsedMs = (i + 1) * 1000;
+    return JSON.stringify({ pid: 1, batch: i + 1, startedAt, elapsedMs,
+      finishedAt: new Date(Date.parse(startedAt) + elapsedMs).toISOString(),
+      calls: 30, steady: 20, burst: 7, retained: 0, rss: 100, heapUsed: 10, peakRssBytes: 100 });
+  }).join('\n') + '\n';
+  writeFileSync(join(directory, log), samples, { mode: 0o600 });
   const decision = {
     runId: id, schema: 1, mode: 'local', status: 'verified', seconds: 60, trials: 32, calls: 6, maxCalls: 6,
     productionBlocked: true, reviewBlocked: true, candidate: { version: '7.0.6', clean: true },
@@ -71,7 +80,8 @@ function fixture(t: TestContext) {
       reviews: [{ trial: changes[1], confirmed: true, status: 'accepted', handoff: { edit: edit(changes[1]) } },
         { trial: { name: 'bytes' }, confirmed: true, status: 'rejected' }] },
     endurance: { seconds: 60, elapsedMs: 60000, batches: 60, calls: 1800, maxRetained: 0,
-      startedAt: '2026-10-01T12:00:00Z', finishedAt: '2026-10-01T12:01:00Z' },
+      peakRssBytes: 100, log, sha256: createHash('sha256').update(samples).digest('hex'),
+      startedAt, finishedAt: '2026-10-01T12:01:00.000Z' },
   };
   const save = () => {
     const payload = JSON.stringify({ decision, checkpoint: { phase: 'finished' } });
@@ -81,7 +91,9 @@ function fixture(t: TestContext) {
     const first = { runId: id, mode, event: 'start', gate: 'OK', revision: signal.revision, analysisId: 'analysis' };
     const last = { runId: id, mode, event: 'complete', status: 'verified', minutes: 1,
       at: '2026-10-01T12:01:05Z', changes, endurance: decision.endurance };
-    writeFileSync(join(directory, 'night.jsonl'), JSON.stringify(first) + '\n' + JSON.stringify(last) + '\n', { mode: 0o600 });
+    const pulse = { runId: id, mode, event: 'endurance', minute: 1, batches: 60, calls: 1800, maxRetained: 0 };
+    writeFileSync(join(directory, 'night.jsonl'), [first, pulse, last].map(r => JSON.stringify(r)).join('\n') + '\n',
+      { mode: 0o600 });
   };
   save();
   return { root, base, git, id, directory, decision, save };
@@ -102,6 +114,19 @@ test('prepare isolates a reproducible two-pin commit on the public parent and le
     git('show', base + ':examples/ms/package.json').replace('2.0.0', '2.1.3'));
   assert.equal(git('write-tree'), before);
   assert.equal(git('log', '-1', '--format=%s'), 'private history');
+});
+
+test('a valid summary cannot replace missing minutes or a corrupted worker sample', async t => {
+  const { root, id, directory, decision, save } = fixture(t);
+  const log = join(directory, 'night.jsonl');
+  const rows = readFileSync(log, 'utf8').split('\n');
+  rows.splice(1, 1);
+  writeFileSync(log, rows.join('\n'));
+  const check = () => candidate(['prepare', id], { root });
+  assert.match((await check()).reason!, /minutes/);
+  save();
+  writeFileSync(join(directory, decision.endurance.log), '{}\n');
+  assert.match((await check()).reason!, /Worker samples/);
 });
 
 test('open requires explicit opt-in, a fresh decision and a byte-exact proposal', async t => {
@@ -153,7 +178,7 @@ async function publicDraft(t: TestContext, number = 1) {
   const commit = { sha, parents: [{ sha: base }], commit: {
     author: { email }, committer: { email }, tree: { sha: tree },
   } };
-  const check = { id: 99, head_sha: sha, status: 'completed', conclusion: 'success',
+  const check = { id: 99, head_sha: sha, status: 'completed', conclusion: 'success', name: 'SonarCloud Code Analysis',
     app: { id: 12526, slug: 'sonarqubecloud' }, pull_requests: [{ number }] };
   const ci = { ...check, id: 100, app: { id: 15368, slug: 'github-actions' }, name: 'GhostShift tests' };
   const checks = { total_count: 2, check_runs: [check, ci] };

@@ -1,3 +1,4 @@
+import { inventoryOrder } from './inventory-order.ts';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { join, matchesGlob, resolve } from 'node:path';
 import { isRecord } from './model.ts';
@@ -52,7 +53,7 @@ async function workspaces(root: string, list: string[]) {
     }
   }
   if (list.length) await visit('');
-  return paths.sort((a, b) => a.localeCompare(b));
+  return paths.sort(inventoryOrder);
 }
 
 export function locations(workspace: string, name: string) {
@@ -70,7 +71,7 @@ function safeSpec(spec: unknown) {
 function project(path: string, manifest: JsonObject, packages: JsonObject): Project {
   const scripts = isRecord(manifest.scripts) ? Object.entries(manifest.scripts)
     .filter(([key, text]) => scriptName.test(key) && typeof text === 'string' && text.trim())
-    .map(([key]) => key).sort((a, b) => a.localeCompare(b)) : [];
+    .map(([key]) => key).sort(inventoryOrder) : [];
   const dependencies: Dependency[] = [];
   for (const section of sections) {
     const values = manifest[section];
