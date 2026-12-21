@@ -4,28 +4,41 @@
 
 [![Free regression suite](https://github.com/Rituraj-13/GhostShift/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Rituraj-13/GhostShift/actions/workflows/verify.yml)
 
-**Which dependency updates earned a place in your next release?** On [p-map](https://github.com/sindresorhus/p-map) 7.0.2, a job can finish correctly while a callback remains attached to the caller’s `AbortSignal`. Two newer versions pass the usual success test but still retain listeners on jobs cancelled before they start.
+**Which dependency updates should you actually ship?** GhostShift runs a Node.js queue, tests failure paths and gives maintainers a short list of changes with evidence. In the Night Shift run, two of five upgrades earned a review. The agents rejected the other three.
 
-GhostShift runs three Omega agents through an overnight dependency review. Tirion proposes precise manifest edits, the host tests private copies, and SonarQube findings determine what needs attention first. The morning brief explains every local recommendation, including the updates that did nothing useful.
+**[Morning brief](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/Morning-brief.pdf) · [Interactive six-hour replay](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/GhostShift-evidence.zip) · [Raw run log](docs/overnight/runs/night-shift-2026/night.jsonl) · [Judge walkthrough](docs/overnight/finalist.md) · [Two proposed edits](https://github.com/Rituraj-13/GhostShift/pull/1/files)**
 
-| Application | Comparison | Why test it |
-| --- | --- | --- |
-| [Job queue](examples/queue/queue.mjs) | p-map 7.0.2 against 7.0.3, 7.0.5 and 7.0.6 | A passing success case can hide a callback leak after cancellation. |
-| [Deadline display](examples/ms/regression.mjs) | ms 2.0.0 against 2.1.3 | Early jobs have negative offsets. A parser can lose the sign or reject the value. |
-| [Memory display](examples/bytes/regression.mjs) | bytes 3.0.0 against 3.1.2 | A newer release must show a measurable benefit before the team accepts the work. |
-| [Rollout policy](examples/rollout/window.test.mjs) | Discover public semver releases from the locked 7.6.1 baseline | Verify the selected test on two fresh sets of copies. Keep this compatibility proposal separate. |
+## Six uninterrupted hours on one worker
 
-[Judge walkthrough](docs/overnight/finalist.md) · [Draft #1](https://github.com/Rituraj-13/GhostShift/pull/1) · [Tirion and Sonar evidence](docs/overnight/finalist.md#tirion-and-sonarqube) · [Inspect a repository](#inspect-a-repository) · [Review the draft](#review-the-draft) · [Run the full workflow](#prepare-an-uninterrupted-night-shift) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
+**21 December 2026 · 12:22:53–18:22:53 IST** · [Tested source](https://github.com/Rituraj-13/GhostShift/tree/b8270a340851f263edc858ca3d487df71dbfac46) · [Evidence release](https://github.com/Rituraj-13/GhostShift/releases/tag/night-shift-2026)
 
-## What the agents found
+| Queue operations | Batches | Minutes recorded | Restarts | Tirion calls | Extra listeners after drain |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 648,000 | 21,600 | 360 | 0 | 9 | 0 |
 
-The [December 20 live diagnostic](docs/wiki/night-shift.md#2026-12-20--verified-live-diagnostic) used six Tirion requests and one minute of real workload. Of five proposed upgrades, **two qualified for local review**.
+The trap was **p-map 7.0.5**. A thousand successful jobs left no extra listeners. Cancel before submission and the same release left 1,000 attached to the shared signal. The result repeated. A success-only test would have missed it.
 
-- **Try p-map 7.0.6.** It cleared all four listener checks. Both smaller upgrades still retained callbacks when jobs were cancelled before submission. The sustained check found zero added listeners after each of 60 batches.
-- **Try ms 2.1.3.** The installed version missed 59 signed offsets in 60 measured readings. The proposed release parsed all 60.
-- **Keep bytes 3.0.0.** Both versions passed all four regression checks and displayed every measured memory value correctly. The newer pin added no demonstrated value.
+[Observer, Investigator and Verifier](src/crew.ts) run on Omega. Tirion proposes the exact pin. GhostShift reruns the unchanged test in a fresh copy, checks SonarQube findings and compares the proposed files with an independently checked draft. Maintainers decide what ships.
 
-The exported manifest diff applied cleanly in a dry run. The sample applications remain at their baseline pins so the test can be repeated. A full six-hour attempt requires its own uninterrupted log.
+| Decision | What the shift found |
+| --- | --- |
+| **Review** [p-map 7.0.2 → 7.0.6](examples/queue/queue.mjs) | All four paths cleared twice. The sustained worker found no extra abort listeners after any batch drained. |
+| **Review** [ms 2.0.0 → 2.1.3](examples/ms/regression.mjs) | Signed offset failures fell from 21,599 to zero across 21,600 readings. |
+| **Reject** p-map 7.0.3 and 7.0.5 | Both retained 1,000 listeners per early cancellation trial. |
+| **Skip** [bytes 3.0.0 → 3.1.2](examples/bytes/regression.mjs) | Both versions handled every memory reading. There was no measured benefit. |
+
+**What needs a human?** Review the two pins in [draft #1](https://github.com/Rituraj-13/GhostShift/pull/1/files). The shift matched an existing draft at [c0fe046](https://github.com/Rituraj-13/GhostShift/commit/c0fe04687d8c81c7e01447a4c0779f950ff2af48). Both checks passed on that revision. Nothing was merged or deployed by the agents. The separate [semver rollout](examples/rollout/window.test.mjs) passed two compatibility trials and needs its own candidate gate. The listener benchmark does not quantify heap savings.
+
+<details>
+<summary>See the one-page handover</summary>
+
+![GhostShift handover showing two upgrades to review, three rejected and the separate rollout](docs/overnight/morning-brief.png)
+
+</details>
+
+Extract the [offline replay](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/GhostShift-evidence.zip) and open **index.html**. Select a minute or jump to an hourly decision. In the extracted GhostShift-evidence folder, run `python3 verify.py` and `sha256sum --check SHA256SUMS`. The [verification result](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/verification.json) records original commit IDs and the worker log digest. Use [current draft checks](#review-the-draft) for later revisions.
+
+[Run the demo](#quickstart) · [Stop and resume](#interrupt-and-resume) · [Inspect a repository](#inspect-a-repository) · [Plan a full shift](#prepare-an-uninterrupted-night-shift) · [Tirion and SonarQube](docs/overnight/finalist.md#tirion-and-sonarqube) · [Tool credits](#scope-and-credits)
 
 ## Quickstart
 
@@ -145,7 +158,7 @@ The preflight checks the local sign-in for six hours plus 20 minutes of preparat
 
 For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final decision. Rehearsals and short live diagnostics cannot satisfy the six-hour requirement. A completed run records what happened on the eight pinned core versions and the discovered releases recorded for the selected project.
 
-Look in `runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. The private run directory is ignored by Git.
+Look in `runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. The private run directory is ignored by Git. The reviewed [public snapshot](docs/overnight/runs/night-shift-2026/night.jsonl) is separate so a clone never creates a world-readable runtime directory.
 
 If the service stops, keep the original evidence. Use `npm run night:resume-diagnostic -- <id>` only for an interrupted short diagnostic. A validated core response saved before the stage commit can be replayed without another request. With no saved response, further dispatch is blocked. Confirmed package trials are checked against saved evidence without rerunning the regression. Recovery starts a fresh measurement interval. The service never restarts automatically. Start a fresh attempt for a new six-hour interval. A resumed job can demonstrate recovery separately. An emergency stop with `systemctl --user stop ghostshift-night.service` ends the current attempt.
 
@@ -155,7 +168,7 @@ Add `--soak-seconds N` to a new shift to put a timed workload between the pin ch
 
 For a short recovery rehearsal, run `npm run demo -- --soak-seconds 30`. The ordinary `shift` command supports diagnostics and recovery. Only the monitored launcher creates a fresh `night.jsonl`.
 
-The 10-second live check in the screenshot was a diagnostic. The [event checklist](docs/wiki/night-shift.md) tracks the separate six-hour requirement and submission work.
+The [December 21 release](https://github.com/Rituraj-13/GhostShift/releases/tag/night-shift-2026) preserves the uninterrupted attempt. Earlier short diagnostics and the separate recovery exercise contribute no time to it.
 
 ## Benchmark only
 

@@ -283,11 +283,13 @@ test('compare reports the exact two-pin files on a synchronized draft without cl
   assert.equal((await verify()).status, 'hold');
 });
 
-test('a second synchronization must extend the already verified draft and current main', async t => {
+test('handover synchronization accepts the six-hour draft parent and holds superseded or reversed ancestry', async t => {
   const { commit, checkPublic, base } = await updatedDraft(t);
-  const previous = '0d0193e691505f886d9f668b3da6b0228194c352';
+  const previous = 'c0fe04687d8c81c7e01447a4c0779f950ff2af48';
   commit.parents = [{ sha: previous }, { sha: base }];
   assert.equal((await checkPublic()).status, 'pass');
+  commit.parents[0].sha = '0d0193e691505f886d9f668b3da6b0228194c352';
+  assert.equal((await checkPublic()).status, 'hold');
   commit.parents[0].sha = 'd'.repeat(40);
   assert.equal((await checkPublic()).status, 'hold');
   commit.parents = [{ sha: base }, { sha: previous }];

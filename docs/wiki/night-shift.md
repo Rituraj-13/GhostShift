@@ -1,5 +1,9 @@
 # Night Shift submission and timing
 
+## 2026-12-21 · Six-hour run verified
+
+The [recorded shift](https://github.com/Rituraj-13/GhostShift/releases/tag/night-shift-2026) ran on one worker from 12:22:53 to 18:22:53 IST. The [timestamped log](../overnight/runs/night-shift-2026/night.jsonl) contains 360 consecutive minutes and the final verdict. The two accepted edits matched the existing draft. The original CI and SonarQube checks are preserved with the run. Earlier entries below describe planning, rehearsals and diagnostics.
+
 ## 2026-12-18 · Organizer requirements
 
 The [event schedule](https://www.wemakedevs.org/hackathons/nightshift/schedule) set the window from **2026-12-17 00:01 to 2026-12-23 23:59 IST**. The [rules](https://www.wemakedevs.org/hackathons/nightshift/rules) and [FAQ](https://www.wemakedevs.org/hackathons/nightshift#faq) required each participant to register and the team to create the repository, code, agents and SonarQube project during the event. Planning could precede it. Employer material was excluded.
