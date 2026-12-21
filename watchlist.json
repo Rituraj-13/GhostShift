@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "projects": [
+    {
+      "project": "examples/rollout",
+      "workspace": ".",
+      "package": "semver",
+      "testScript": "test:rollout",
+      "trusted": true
+    }
+  ]
+}

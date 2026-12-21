@@ -40,9 +40,9 @@ async function evidence(dir: string, name: string) {
 
 type Refresh = () => Promise<SonarSignal>;
 
-async function refreshEvidence() {
-  const quality = await assessQuality({ project: 'Rituraj-13_GhostShift', region: 'eu' });
-  return readSonarSignal(quality);
+async function refreshEvidence(request: typeof fetch) {
+  const quality = await assessQuality({ project: 'Rituraj-13_GhostShift', region: 'eu', request });
+  return readSonarSignal(quality, request);
 }
 
 async function verifiedRun(root: string, id: string, base: string, patch: string, refresh?: Refresh) {
@@ -73,7 +73,10 @@ async function verifiedRun(root: string, id: string, base: string, patch: string
     && isDeepStrictEqual([d.handoffs[1].edit, ms.handoff.edit], edits)
     && isDeepStrictEqual(last.changes.filter((c: { status: string }) => c.status === 'accepted'), changes)
     && await evidence(dir, 'proposals.patch') === patch, 'Expected exactly the two verified manifest edits');
-  if (refresh) requireMatch(isDeepStrictEqual(await refresh(), signal), 'Main analysis or issue evidence changed');
+  if (refresh) {
+    const current = await refresh().catch(() => { throw new Hold('Unable to refresh the main analysis and issue evidence'); });
+    requireMatch(isDeepStrictEqual(current, signal), 'Main analysis or issue evidence changed');
+  }
   return new Date(last.at).toISOString();
 }
 
@@ -100,6 +103,7 @@ function approvedPatch(git: ReturnType<typeof localGit>, base: string) {
 async function prepare(root: string, id?: string, refresh?: Refresh) {
   const git = localGit(root);
   const base = git(['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']);
+  const baseTree = git(['rev-parse', base + '^{tree}']);
   const branch = candidateRef;
   const patch = approvedPatch(git, base);
   const date = id ? await verifiedRun(root, id, base, patch, refresh) : undefined;
@@ -114,34 +118,43 @@ async function prepare(root: string, id?: string, refresh?: Refresh) {
     isolated(['read-tree', base]);
     isolated(['apply', '--cached', '-'], patch);
     const tree = isolated(['write-tree']);
-    if (!date) return { base, branch, tree, sha: '' };
+    if (!date) return { base, baseTree, branch, tree, sha: '' };
     const sha = isolated(['commit-tree', tree, '-p', base, '-m', title]);
     requireMatch(git(['show', '-s', '--format=%P %T %ae %ce', sha]) === [base, tree, email, email].join(' '),
       'Unexpected candidate commit');
-    return { base, branch, tree, sha };
+    return { base, baseTree, branch, tree, sha };
   } finally { await rm(tmp, { recursive: true, force: true }); }
 }
 
 type Plan = Awaited<ReturnType<typeof prepare>>;
 type Run = (cmd: string, args: string[]) => string;
 interface Options { root?: string; request?: typeof fetch; run?: Run; refresh?: Refresh }
-interface Report extends Partial<Plan> {
+export interface Report extends Partial<Plan> {
   status: 'prepared' | 'opened' | 'pass' | 'hold' | 'usage';
-  reason?: string; pr?: number; url?: string; gate?: string; check?: number; sonar?: string;
+  provenance?: 'original' | 'same-files';
+  reason?: string; pr?: number; url?: string; gate?: string; check?: number; ci?: number; sonar?: string;
 }
 
 const github = 'https://api.github.com/repos/' + repository;
 const candidateRef = 'codex/verified-pins-pmap-706-ms-213';
-const candidateCommit = github + '/commits/' + encodeURIComponent(candidateRef);
+
+function candidateCommit(sha: string) {
+  const revision = /^[a-f0-9]{40}$/u.exec(sha)?.[0];
+  requireMatch(revision, 'Invalid draft head');
+  const url = new URL(github);
+  url.pathname += '/commits/' + encodeURIComponent(revision);
+  return url.href;
+}
+
 interface GitRef { repo: { full_name: string }; ref: string; sha: string }
-interface Draft { number: number; state: string; draft: boolean; base: GitRef; head: GitRef }
+interface Draft { number: number; state: string; draft: boolean; merged: boolean; base: GitRef; head: GitRef }
 interface Commit {
   sha: string; parents: { sha: string }[];
   commit: { tree: { sha: string }; author: { email: string }; committer: { email: string } };
 }
 interface Checks {
   total_count: number;
-  check_runs: { app?: { slug: string; id: number }; head_sha: string; id: number; status: string;
+  check_runs: { name?: string; app?: { slug: string; id: number }; head_sha: string; id: number; status: string;
     conclusion: string; pull_requests: { number: number }[] }[];
 }
 interface Cloud {
@@ -188,25 +201,26 @@ async function publish(plan: Plan, request: typeof fetch, run: Run): Promise<Rep
 
 const project = 'Rituraj-13_GhostShift';
 
-async function draftHead(request: typeof fetch, pr: number, plan: Plan) {
+async function draftHead(request: typeof fetch, pr: number, plan: Plan, expected = plan.sha) {
   const pull = await read<Draft>(request, github + '/pulls/' + pr);
   const { base, head } = pull;
-  requireMatch(pull.number === pr && pull.state === 'open' && pull.draft === true
+  requireMatch(pull.number === pr && pull.state === 'open' && pull.draft === true && pull.merged === false
     && base.repo.full_name === repository && head.repo.full_name === repository
     && base.ref === 'main' && base.sha === plan.base && head.ref === plan.branch
     && typeof head.sha === 'string' && /^[a-f0-9]{40}$/u.test(head.sha)
-    && (!plan.sha || head.sha === plan.sha), 'Expected the exact open candidate draft on main');
+    && (!expected || head.sha === expected), 'Expected the exact open candidate draft on main');
   return head.sha;
 }
 
-async function passingCheck(request: typeof fetch, pr: number, sha: string) {
-  const checks = await read<Checks>(request, candidateCommit + '/check-runs?per_page=100');
-  const matches = checks.check_runs.filter(item => item.app?.id === 12526 && item.app.slug === 'sonarqubecloud');
+function passingCheck(checks: Checks, pr: number, sha: string, app: 'sonarqubecloud' | 'github-actions') {
+  const sonar = app === 'sonarqubecloud';
+  const matches = checks.check_runs.filter(item => item.app?.slug === app && (sonar || item.name === 'GhostShift tests'));
   const check = matches[0];
-  requireMatch(checks.total_count === checks.check_runs.length && matches.length === 1 && check.head_sha === sha
-    && Number.isSafeInteger(check.id) && check.status === 'completed' && check.conclusion === 'success'
-    && check.pull_requests.some(pull => pull.number === pr),
-  'No successful GitHub SonarCloud check for this PR and head');
+  requireMatch(matches.length === 1 && check.app?.id === (sonar ? 12526 : 15368) && check.head_sha === sha
+    && Number.isSafeInteger(check.id) && check.id > 0 && check.status === 'completed' && check.conclusion === 'success'
+    && Array.isArray(check.pull_requests) && (check.pull_requests.some(pull => pull.number === pr)
+      || (!sonar && check.pull_requests.length === 0)),
+  sonar ? 'No successful GitHub SonarCloud check for this PR and head' : 'GhostShift tests did not pass on this draft head');
   return check.id;
 }
 
@@ -220,45 +234,86 @@ async function cloudGate(request: typeof fetch, pr: number, plan: Plan) {
   return gate && ['OK', 'WARN', 'ERROR', 'NONE'].includes(gate) ? gate : 'UNKNOWN';
 }
 
-async function verify(request: typeof fetch, pr: number, plan: Plan): Promise<Report> {
-  const result: Report = { ...plan, status: 'hold', pr, gate: 'UNKNOWN',
+// PR #1 may advance from its known first commit by incorporating current main.
+// No other history is equivalent, even when it happens to contain the same files.
+const initialHead = 'c04a54c37a8259b641220f430fb94fb736383a2c';
+const initialBase = '327f1f9fce6f5b204bbd079268aa91e69341b0d1';
+
+function verifyCommit(record: Commit, pr: number, plan: Plan) {
+  const { sha, base, tree } = plan;
+  requireMatch(record.sha === sha && record.commit.tree.sha === tree, 'Draft head or two-pin tree changed');
+  requireMatch(record.commit.author.email === email && record.commit.committer.email === email,
+    'Unexpected candidate identity');
+  const parents = record.parents.map(parent => parent.sha);
+  if (pr === 1 && base !== initialBase) {
+    requireMatch(sha !== initialHead && isDeepStrictEqual(parents, [initialHead, base]),
+      'Expected the original draft followed by current main as parents');
+  } else {
+    requireMatch((pr !== 1 || sha === initialHead) && isDeepStrictEqual(parents, [base]),
+      'Expected the original candidate on current main');
+  }
+}
+
+async function verifyMain(request: typeof fetch, plan: Plan) {
+  const main = await publicMain(request);
+  requireMatch(main.revision === plan.base && main.tree === plan.baseTree, 'GitHub main revision or tree changed');
+}
+
+async function verify(request: typeof fetch, pr: number, plan: Plan, compare: boolean): Promise<Report> {
+  const { sha: original, ...expected } = plan;
+  const result: Report = { ...expected, status: 'hold', pr, gate: 'UNKNOWN',
     url: 'https://github.com/' + repository + '/pull/' + pr,
     sonar: 'https://sonarcloud.io/dashboard?id=' + project + '&pullRequest=' + pr };
   try {
-    requireMatch((await publicMain(request)).revision === plan.base, 'GitHub main changed');
-    const sha = await draftHead(request, pr, plan);
+    await verifyMain(request, plan);
+    const sha = await draftHead(request, pr, plan, compare ? '' : original);
     result.sha = sha;
-    const record = await read<Commit>(request, candidateCommit);
-    requireMatch(record.sha === sha && record.parents.length === 1 && record.parents[0].sha === plan.base
-      && record.commit.tree.sha === plan.tree && record.commit.author.email === email
-      && record.commit.committer.email === email, 'Unexpected candidate parent, tree or identity');
     const exact = { ...plan, sha };
+    const commitUrl = candidateCommit(sha);
+    const record = await read<Commit>(request, commitUrl);
+    verifyCommit(record, pr, exact);
     result.gate = await cloudGate(request, pr, exact);
     requireMatch(result.gate === 'OK', 'SonarQube Cloud PR gate did not pass');
-    result.check = await passingCheck(request, pr, sha);
+    const checks = await read<Checks>(request, commitUrl + '/check-runs?per_page=100');
+    requireMatch(Array.isArray(checks.check_runs) && checks.total_count === checks.check_runs.length, 'Incomplete GitHub checks');
+    result.check = passingCheck(checks, pr, sha, 'sonarqubecloud');
+    result.ci = passingCheck(checks, pr, sha, 'github-actions');
+    await verifyMain(request, plan);
     await draftHead(request, pr, exact);
+    if (original) result.provenance = sha === original ? 'original' : 'same-files';
     return { ...result, status: 'pass' };
   } catch (error) {
     return { ...result, reason: error instanceof Hold ? error.message : 'Unable to verify PR evidence' };
   }
 }
 
+function validCommand([action, id, option, ...rest]: string[]) {
+  if (rest.length) return false;
+  const pr = /^[1-9]\d{0,9}$/u;
+  if (action === 'check-public') return pr.test(id) && option === undefined;
+  if (!validRunId(id)) return false;
+  switch (action) {
+    case 'prepare': return option === undefined;
+    case 'open': return option === '--publish-draft';
+    case 'check': return pr.test(option);
+    case 'compare': return option === '1';
+    default: return false;
+  }
+}
+
 export async function candidate(args: string[], options: Options = {}): Promise<Report> {
   const { root = fileURLToPath(projectPaths().root), request = fetch } = options;
+  if (!validCommand(args)) return { status: 'usage' };
   const [action, id, option] = args;
   const isPublic = action === 'check-public';
   const pr = isPublic ? id : option;
-  const check = /^[1-9]\d{0,9}$/u.test(pr);
-  const valid = validRunId(id) && (action === 'prepare' && args.length === 2
-    || action === 'open' && option === '--publish-draft' && args.length === 3
-    || action === 'check' && check && args.length === 3);
-  if (!valid && !(isPublic && check && args.length === 2)) return { status: 'usage' };
   try {
-    const refresh = action === 'open' ? options.refresh ?? refreshEvidence : undefined;
+    const refresh = action === 'open' || action === 'compare'
+      ? options.refresh ?? (() => refreshEvidence(request)) : undefined;
     const plan = await prepare(root, isPublic ? undefined : id, refresh);
     if (action === 'open') return await publish(plan, request, options.run ?? command(root));
     if (action === 'prepare') return { status: 'prepared', ...plan };
-    return await verify(request, Number(pr), plan);
+    return await verify(request, Number(pr), plan, action === 'compare');
   } catch (error) {
     return { status: 'hold', reason: error instanceof Hold ? error.message : 'Unable to verify the candidate' };
   }

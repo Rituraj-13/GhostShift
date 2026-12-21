@@ -12,7 +12,7 @@ export function createView(runId: string, mode: NightMode, signal: SonarSignal):
   const at = new Date().toISOString();
   return {
     runId, mode, state: 'running', startedAt: at, at, seconds: mode === 'live' ? 21_600 : 60,
-    calls: 0, maxCalls: mode === 'offline-rehearsal' ? 0 : 6, completed: 0, peakRssBytes: 0, retained: 0,
+    calls: 0, maxCalls: mode === 'offline-rehearsal' ? 0 : 9, completed: 0, peakRssBytes: 0, retained: 0,
     revision: signal.revision, analysisId: signal.analysisId, restored: 0,
     sonar: { action: signal.action, total: signal.total, reason: signal.reason,
       rules: signal.items.map(x => `${x.rule} · ${x.file}${x.line ? ':' + x.line : ''} · ${x.severity}`) },
@@ -52,7 +52,7 @@ function queueChanges(d: Decision, state: Desk['state']): Change[] {
 }
 
 export function syncView(desk: Desk, d: Decision) {
-  desk.calls = d.calls;
+  desk.calls = d.calls + (desk.watch?.calls ?? 0);
   desk.changes = queueChanges(d, desk.state);
   const p = d.portfolio;
   if (!p) return;

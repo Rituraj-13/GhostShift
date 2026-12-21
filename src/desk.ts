@@ -27,6 +27,9 @@ export interface Desk {
   patch?: boolean;
   plan?: { samples: number; queue: { name: string; action: string; reason: string }[] };
   recoveryLog?: string;
+  watch?: { calls: number; summary: string; confirmed: boolean };
+  brief?: boolean;
+  compared?: boolean;
 }
 
 const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -35,6 +38,10 @@ const stamp = (s: string) => s.slice(0, 19).replace('T', ' ') + ' UTC';
 const modes = { 'offline-rehearsal': 'Offline rehearsal', 'live-diagnostic': 'Live diagnostic', live: 'Live attempt' };
 const titles = { running: 'Dependency watch', verified: 'Morning brief', blocked: 'Shift blocked', interrupted: 'Shift interrupted' };
 const evidence = (d: Desk) => [
+  ...(d.brief ? [['Handover', 'handover.html']] : []),
+  ...(d.compared ? [['Draft checks', 'candidate-gate.json']] : []),
+  ...(d.watch ? [['Repository trials', 'watch.json']] : []),
+  ...(d.watch?.confirmed ? [['Separate repository diff', 'watch.patch']] : []),
   ...(d.state === 'verified' ? [['Queue report', 'report.html'], ['Decision', 'decision.json'], ['Stage log', 'events.jsonl']] : []),
   ...(d.state === 'verified' && d.patch ? [['Manifest diff', 'proposals.patch']] : []),
   ...(d.recoveryLog && /^recovery-[0-9a-f-]{36}\.jsonl$/u.test(d.recoveryLog) ? [['Recovery log', d.recoveryLog]] : []),
@@ -349,7 +356,7 @@ ${running ? '<meta http-equiv="refresh" content="4">' : ''}
     <path fill="#b9aeff" d="M1 28V14a13 13 0 0 1 26 0v14l-6-4-7 5-7-5Z"/>
     <path stroke="#101320" stroke-linecap="round" stroke-width="3.6" d="M10 12v4m8-4v4"/>
   </svg>GhostShift<span>Night Shift</span></div>
-  <nav><a href="night.jsonl">Night log ↗</a> <a href="review.md">Review ↗</a></nav>
+  <nav><a href="night.jsonl">Night log ↗</a> <a href="review.md">Review ↗</a> ${d.brief ? '<a href="handover.html">Handover ↗</a>' : ''}</nav>
 </header>
 <main>
   <div class="hero"><div>
@@ -357,6 +364,7 @@ ${running ? '<meta http-equiv="refresh" content="4">' : ''}
     <h1>${titles[d.state]}</h1>
     <div class="totals">${totals(d).map((label, i) => `<b class="${states[i]}">${label}</b>`).join('')}</div>
     <p>${escape(d.note)}</p>
+    ${d.watch ? `<p><b>Separate repository job</b> · ${escape(d.watch.summary)}</p>` : ''}
     <p class="stamp">${running ? 'Pending final verification · ' : ''}<span>Last update ${escape(stamp(d.at))}</span></p>
   </div>${investigator}</div>
   <div class="cards">${workload(d)}${assessment(d)}${decisions(d)}${handoffs(d)}</div>
@@ -376,6 +384,7 @@ export function renderReview(d: Desk): string {
     `# GhostShift · ${titles[d.state]}`, '',
     `**${modes[d.mode]} · ${d.state}** · ${budget(d)}`, '',
     totals(d).join(' · '), '', text(d.note), '',
+    ...(d.watch ? ['Separate repository job · ' + text(d.watch.summary), ''] : []),
     d.state === 'running' ? 'Pending final verification. ' + scope : scope, '',
     '## Dependency review', '',
   ];
