@@ -22,3 +22,11 @@ coverage/
 *.log
 *.heapsnapshot
 .DS_Store
+
+# Local production footage and exports
+*.mp4
+*.webm
+*.mkv
+*.mov
+GhostShift-kit.zip
+GhostShift.en.srt

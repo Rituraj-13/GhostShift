@@ -244,8 +244,8 @@ async function cloudGate(request: typeof fetch, pr: number, plan: Plan) {
 // PR #1 may advance from its known first commit by incorporating current main.
 // No other history is equivalent, even when it happens to contain the same files.
 const initialHead = 'c04a54c37a8259b641220f430fb94fb736383a2c';
-// The first synchronized draft was verified before the launcher maintenance PR.
-const checkedHead = '0d0193e691505f886d9f668b3da6b0228194c352';
+// Last head verified by the six-hour run, before publishing the handover.
+const checkedHead = 'c0fe04687d8c81c7e01447a4c0779f950ff2af48';
 const initialBase = '327f1f9fce6f5b204bbd079268aa91e69341b0d1';
 
 function verifyCommit(record: Commit, pr: number, plan: Plan) {
