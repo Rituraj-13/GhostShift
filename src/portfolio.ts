@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { invokeAgent, validate, type Context, type Handoff } from './crew.ts';
-import { applyPackage, comparePackage, verifyPackage, type PackageTrial, type TrialPackage } from './package-trials.ts';
+import { applyPackage, checkPackage, comparePackage, verifyPackage, type PackageTrial, type TrialPackage } from './package-trials.ts';
 import { findingsFor, priorityQueue, reviewConstraint } from './routing.ts';
 import { validSignal, type SonarSignal } from './sonar-actions.ts';
 import { validRunId } from './workflow.ts';
@@ -12,6 +13,7 @@ export interface PackageReview {
   status: 'accepted' | 'rejected' | 'held';
   reason: string;
   confirmed: boolean;
+  measurementHash?: string;
 }
 export interface PlannedReview {
   name: TrialPackage;
@@ -53,14 +55,21 @@ interface PreviousShift {
   portfolio: Portfolio;
 }
 
+function measurementHash(trial: PackageTrial, confirmed: boolean) {
+  return createHash('sha256').update(JSON.stringify({ trial, confirmed })).digest('hex');
+}
+
 async function matchesRejection(previous: PreviousShift, current: Portfolio, name: TrialPackage) {
   const prior = previous.portfolio;
   const rejection = prior.reviews.find(job => job.trial?.name === name);
-  return validRunId(previous.runId) && rejection?.confirmed === true
+  const matches = validRunId(previous.runId) && rejection?.confirmed === true
     && rejection.status === 'rejected' && !rejection.trial.eligible
     && isDeepStrictEqual(prior.signal, current.signal) && prior.plan?.samples === current.samples
     && isDeepStrictEqual(prior.plan.failures?.[name], current.failures[name])
-    && isDeepStrictEqual(await comparePackage(name), rejection.trial);
+    && rejection.measurementHash === measurementHash(rejection.trial, true);
+  if (!matches) return false;
+  await checkPackage(rejection.trial);
+  return true;
 }
 
 // Compare the same window of worker observations, not full-night totals against
@@ -120,22 +129,24 @@ function disposition(signal: SonarSignal, trial: PackageTrial, handoff: Handoff)
 }
 
 export async function investigatePackage(p: Portfolio, runId: string, folder: string, name: TrialPackage,
-  complete?: (prompt: string) => Promise<string>, signal?: AbortSignal): Promise<PackageReview> {
+  complete?: (prompt: string, context: Context) => Promise<string>, signal?: AbortSignal): Promise<PackageReview> {
   signal?.throwIfAborted();
   const trial = await comparePackage(name);
   signal?.throwIfAborted();
   const c = trialContext(p, runId, trial);
   const handoff = await invokeAgent('investigator', c,
-    complete ?? (async () => offline(c, trial, reviewConstraint(p.signal, name))), complete ? 'tirion' : 'offline', 1);
+    complete ? prompt => complete(prompt, c) : async () => offline(c, trial, reviewConstraint(p.signal, name)),
+    complete ? 'tirion' : 'offline', 1);
   signal?.throwIfAborted();
   const result = disposition(p.signal, trial, handoff);
   if (result.status === 'accepted' && handoff.edit) await applyPackage(folder, trial, handoff.edit, signal);
-  return { trial, handoff, ...result, confirmed: false };
+  return { trial, handoff, ...result, confirmed: false, measurementHash: measurementHash(trial, false) };
 }
 
 export async function confirmReview(folder: string, job: PackageReview) {
   if (job.status === 'accepted') await verifyPackage(folder, job.trial);
   else if (!isDeepStrictEqual(await comparePackage(job.trial.name), job.trial)) throw new Error('Comparison changed');
+  job.measurementHash = measurementHash(job.trial, true);
   job.confirmed = true;
 }
 
@@ -156,11 +167,12 @@ export async function verifyPortfolio(p: Portfolio, runId: string, folder: strin
     const { trial, handoff } = job;
     const match = disposition(p.signal, trial, handoff);
     if (trial.name !== queue[i] || !validate(handoff, 'investigator', trialContext(p, runId, trial), ['challenge', 'stop'])
-      || job.status !== match.status || job.reason !== match.reason || typeof job.confirmed !== 'boolean') {
+      || job.status !== match.status || job.reason !== match.reason || typeof job.confirmed !== 'boolean'
+      || job.measurementHash !== measurementHash(trial, job.confirmed)) {
       throw new Error('Inconsistent review');
     }
     // Check saved outputs without advancing the persisted schedule.
-    await confirmReview(folder, { ...job });
+    await checkPackage(trial, job.status === 'accepted' ? folder : undefined);
   }
 }
 

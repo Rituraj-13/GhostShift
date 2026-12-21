@@ -15,6 +15,10 @@ import { portfolioComplete } from './portfolio.ts';
 import { privateDirectory, validRunId } from './workflow.ts';
 import { createView, publishView, syncView } from './view.ts';
 import type { Desk } from './desk.ts';
+import { scheduledWatch, showJob } from './scheduled-watch.ts';
+import { readWatch } from './watch.ts';
+import { loadWatchlist } from './watch-storage.ts';
+import { writeBrief } from './brief.ts';
 
 const roles = new Map([['observe', 'observer'], ['investigate', 'investigator'],
   ['authorize', 'verifier'], ['verify', 'verifier']]);
@@ -54,6 +58,10 @@ function watch(desk: Desk, signal: SonarSignal, directory: string, record: Recor
   };
   return {
     signal, refresh: () => refresh(signal),
+    milestone: desk.mode === 'offline-rehearsal' ? undefined : async (slot, d, abort) => {
+      await scheduledWatch(slot, d, abort, desk, directory, record);
+      show(d);
+    },
     restore(d) {
       desk.restored = d.events.length;
       if (d.endurance) {
@@ -97,6 +105,14 @@ function watch(desk: Desk, signal: SonarSignal, directory: string, record: Recor
 }
 
 async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string) {
+  if (mode !== 'offline-rehearsal') await loadWatchlist(fileURLToPath(projectPaths().root));
+  if (mode === 'live') {
+    const gate = await (await import('./candidate.ts')).candidate(['check-public', '1']);
+    if (gate.status !== 'pass' || gate.base !== signal.revision) {
+      console.error('No shift started. Draft #1 must pass on current main.', gate.reason);
+      return 1;
+    }
+  }
   const runId = resume ?? randomUUID();
   const directory = join(fileURLToPath(projectPaths().root), 'runs', runId);
   await privateDirectory(join(directory, '..'), true);
@@ -111,6 +127,7 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
     writeFileSync(file.fd, line + '\n');
     console.log(line);
   }
+  let closed = false;
   try {
     record('start', { pid: process.pid, node: process.version, revision: signal.revision, gate: 'OK',
       analysisId: signal.analysisId, findings: signal.total, action: signal.action, initialOrder: priorityQueue(signal),
@@ -119,19 +136,32 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
     if (!resume) publishView(directory, desk);
     const d = await startMonitoredShift(runId, mode, launch, watch(desk, signal, directory, record), !!resume);
     const minutes = desk.completed / 60;
-    const ok = finishedNight(d, mode, minutes);
+    const offline = mode === 'offline-rehearsal';
+    const job = offline ? undefined : await readWatch(directory, runId, signal.revision);
+    if (job) showJob(desk, job);
+    const ok = finishedNight(d, mode, minutes) && (offline || !!job && (job.status === 'hold' || !!job.repeat?.confirmed));
     desk.state = ok ? 'verified' : d.status === 'blocked' ? 'blocked' : 'interrupted';
     const last = d.handoffs.at(-1);
     const explanation = last && ['stop', 'hold'].includes(last.action) ? last.justification : d.reason;
-    desk.note = ok ? 'Local results only. Review the proposed edits and run a separate candidate gate before merging.' : explanation;
+    desk.note = ok ? 'Local results only. Review the proposed edits and candidate checks before merging.' : explanation;
     syncView(desk, d);
     publishView(directory, desk);
     record(ok ? 'complete' : 'incomplete', { status: d.status, reason: d.reason,
-      modelCalls: d.calls, handoffs: d.handoffs.length + (d.portfolio?.reviews.length ?? 0), minutes,
+      modelCalls: desk.calls, coreCalls: d.calls, repositoryCalls: job?.calls ?? 0,
+      handoffs: d.handoffs.length + (d.portfolio?.reviews.length ?? 0) + (job?.handoffs.length ?? 0), minutes,
       changes: desk.changes.map(({ name, from, to, status }) => ({ name, from, to, status })), endurance: d.endurance });
-    console.log(`runs/${runId}/${log} · runs/${runId}/dashboard.html · runs/${runId}/review.md`);
-    return ok ? 0 : 1;
+    closed = true;
+    await file.sync();
+    const brief = await writeBrief(directory, desk, d, job);
+    publishView(directory, desk);
+    console.log(`runs/${runId}/${log} · runs/${runId}/dashboard.html · runs/${runId}/handover.html`);
+    if (brief.proof) console.log(desk.note);
+    return ok && brief.proof?.status !== 'hold' ? 0 : 1;
   } catch {
+    if (closed) {
+      console.error('The run log is preserved. Handover generation failed.');
+      return 3;
+    }
     desk.state = 'interrupted';
     desk.note = 'Execution stopped before final verification. Preserve the log and inspect the last completed stage.';
     record('incomplete', { batches: desk.completed, reason: desk.note });

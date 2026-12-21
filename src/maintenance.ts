@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentWorkflowRunner, defineWorkflow, toolStep, type AgentWorkflowCheckpoint } from '@future-agi/omega-core';
 import { invokeAgent, validate, type Context, type Handoff, type Role } from './crew.ts';
@@ -17,6 +17,7 @@ import { privateDirectory, runCalibration, validRunId } from './workflow.ts';
 import { confirmReview, investigatePackage, measurePulse, milestone, newPortfolio, planReviews,
   portfolioComplete, verifyPortfolio, type Portfolio } from './portfolio.ts';
 import { reviewConstraint } from './routing.ts';
+import type { TrialPackage } from './package-trials.ts';
 import type { SonarSignal } from './sonar-actions.ts';
 
 const root = fileURLToPath(projectPaths().root);
@@ -33,6 +34,7 @@ type Options = { mode: Mode; runId?: string; maxCalls?: number; seconds?: number
 export interface Monitor {
   signal: SonarSignal;
   refresh: () => Promise<void>;
+  milestone?: (slot: number, decision: Decision, signal: AbortSignal) => Promise<void>;
   restore: (decision: Decision) => void;
   batch: (point: EnduranceProgress, decision: Decision) => void;
   stage: (event: Decision['events'][number], decision: Decision) => void;
@@ -53,8 +55,10 @@ export interface Decision {
   previews?: SampleSummary[];
   vortex: Awaited<ReturnType<typeof vortex>>; productionBlocked: true; reviewBlocked: true;
 }
+type Readings = Pick<Portfolio, 'samples' | 'failures'>;
 interface State {
   identity: string; decision: Decision; checkpoint?: AgentWorkflowCheckpoint; pending?: string;
+  reply?: { fingerprint: string; handoff: Handoff; readings?: Readings };
 }
 const reviewers = {
   observe: ['observer', 'investigate', 'stop'],
@@ -230,6 +234,8 @@ async function atomic(path: string, text: string) {
   try {
     try { await handle.writeFile(text); await handle.sync(); } finally { await handle.close(); }
     await rename(temp, path);
+    const directory = await open(dirname(path), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try { await directory.sync(); } finally { await directory.close(); }
   } finally { await unlink(temp).catch(() => {}); }
 }
 
@@ -296,6 +302,21 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     && !!d.baseline === (done >= 1) && !!d.candidate === (done >= 5)
     && !!d.endurance === (Boolean(d.seconds) && done >= 6)
     && (d.status !== 'verified' || (done === stages.length && state.checkpoint?.phase === 'finished')));
+  if (d.status === 'incomplete' && mode === 'local' && !state.pending) {
+    const stagesWithReplies: string[] = [...reviews.filter(stage => stages.indexOf(stage) < done),
+      ...(d.portfolio?.reviews.map(job => job.trial.name) ?? [])];
+    requireEvidence(d.calls === d.receipts.length && d.receipts.every(r => stagesWithReplies.includes(r.stage))
+      && (!d.portfolio || d.calls === stagesWithReplies.length));
+  }
+  if (state.pending !== undefined) {
+    const next = stages[done] === 'endurance' && d.portfolio
+      ? d.portfolio.plan?.queue[d.portfolio.reviews.length]?.name : stages[done];
+    requireEvidence(mode === 'local' && d.calls > 0 && state.pending === next);
+  }
+  if (state.reply) {
+    requireEvidence(state.pending && d.calls === d.receipts.length && d.receipts.at(-1)?.stage === state.pending
+      && Boolean(state.reply.readings) === (stages[done] === 'endurance'));
+  }
   const completed = state.checkpoint?.completedNodeIds ?? [];
   const graph = ['input', ...stages, 'final'];
   requireEvidence(same(completed, graph.slice(0, completed.length)) && completed.length >= done
@@ -359,12 +380,35 @@ async function review(state: State, stage: Review, folder: string, save: () => P
   const context = await contextFor(d, stage);
   if (d.mode === 'offline') return invokeAgent(role, context, async () => offline(d, stage, role), 'offline');
   d.reason = `${stage} handoff failed validation`;
-  return invokeAgent(role, context, provider(state, stage, folder, save), 'tirion', d.portfolio ? 1 : 2);
+  const ask = provider(state, stage, folder, save);
+  return invokeAgent(role, context, prompt => ask(prompt, context), 'tirion', d.portfolio ? 1 : 2);
 }
 
-function provider(state: State, stage: string, folder: string, save: () => Promise<void>, signal?: AbortSignal) {
+// Keep only the narrow handoff contract. Malformed output can still follow
+// the original format-correction policy, but is never saved for replay.
+function parsedReply(text: string, stage: Review | TrialPackage, context: Context) {
+  if (text.length > 16_000) return;
+  const fenced = /^\x60{3}(?:json)?[ \t]*\r?\n([\s\S]+)\r?\n\x60{3}$/i.exec(text.trim());
+  const [role, pass, stop] = stage === 'ms' || stage === 'bytes' ? reviewers.investigate : reviewers[stage];
+  try {
+    const value: unknown = JSON.parse(fenced?.[1] ?? text);
+    if (validate(value, role, context, [pass, stop])) return value;
+  } catch { /* The agent will reject invalid JSON. */ }
+}
+
+function provider(state: State, stage: Review | TrialPackage, folder: string, save: () => Promise<void>,
+  signal?: AbortSignal, readings?: Readings) {
   const d = state.decision;
-  return async (prompt: string) => {
+  const replay = state.reply;
+  return async (prompt: string, context: Context) => {
+    const fingerprint = (handoff: Handoff) => digest(JSON.stringify([
+      state.identity, stage, d.calls, d.receipts.at(-1), context, handoff, readings,
+    ]));
+    if (replay) {
+      requireEvidence(state.pending === stage && replay.fingerprint === fingerprint(replay.handoff));
+      // Omega still validates the handoff. This branch can never dispatch a correction.
+      return JSON.stringify(replay.handoff);
+    }
     if (d.calls >= d.maxCalls) {
       d.reason = 'Model call limit reached';
       throw new Error(d.reason);
@@ -382,6 +426,9 @@ function provider(state: State, stage: string, folder: string, save: () => Promi
       if (typeof receipt[key] === 'number' && Number.isSafeInteger(receipt[key])) safe[key] = receipt[key];
     }
     d.receipts.push(safe);
+    const handoff = parsedReply(text, stage, context);
+    if (handoff) state.reply = { handoff, fingerprint: fingerprint(handoff), readings };
+    await save();
     return text;
   };
 }
@@ -393,10 +440,15 @@ async function runScheduledReview(state: State, folder: string, monitor: Monitor
   const d = state.decision;
   const p = d.portfolio!;
   const report = (stage: string, outcome: string) => monitor.stage({ at: new Date().toISOString(), stage, outcome }, d);
-  if (slot === 1 || slot === 6 || d.seconds === 21_600) {
+  const task = slot === 1 || slot === 5 ? monitor.milestone : undefined;
+  if (slot === 1 || slot === 6 || d.seconds === 21_600 || task) {
     await monitor.refresh();
     signal.throwIfAborted();
     report('sonar', p.signal.reason);
+    if (task) {
+      await task(slot, d, signal);
+      signal.throwIfAborted();
+    }
   }
   if (slot === 1 || slot === 6) return;
   const index = slot < 4 ? 0 : 1;
@@ -412,11 +464,16 @@ async function runScheduledReview(state: State, folder: string, monitor: Monitor
   if (slot % 2 === 0) {
     if (existing) return;
     report(`assess ${name}`, 'Comparing the installed and proposed releases');
-    const ask = d.mode === 'local' ? provider(state, name, folder, save, signal) : undefined;
-    const job = await investigatePackage(p, d.runId, folder, name, ask, signal);
+    // Preserve the exact readings seen by the investigator even when the new
+    // worker reaches this slot at a different pace. Its own clock stays fresh.
+    const { samples, failures } = state.reply?.readings ?? p;
+    const readings = { samples, failures: structuredClone(failures) };
+    const ask = d.mode === 'local' ? provider(state, name, folder, save, signal, readings) : undefined;
+    const job = await investigatePackage({ ...p, ...readings }, d.runId, folder, name, ask, signal);
     signal.throwIfAborted();
     p.reviews.push(job);
     delete state.pending;
+    delete state.reply;
     await save();
     const action = job.status === 'accepted' ? 'Local trial passed' : job.status;
     report(`compare ${name}`, `${action} · ${job.reason}`);
@@ -469,9 +526,9 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
   const d = state.decision;
   const stages = stageList(d.seconds);
   if (d.status !== 'incomplete') return;
-  if (state.pending) {
+  if (state.pending && !state.reply) {
     d.status = 'blocked';
-    d.reason = `Interrupted ${state.pending} call has no committed handoff. It will not be repeated.`;
+    d.reason = `Interrupted ${state.pending} call has no confirmed reply. Check provider usage and authorize a new budget for a separate run. This call will not be repeated.`;
     return;
   }
   const workflow = defineWorkflow({ id: `queue-${d.mode}`, name: 'Queue dependency maintenance',
@@ -540,9 +597,11 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
         const handoff = await review(state, stage, folder, save).catch(() => {
           d.status = 'blocked';
           delete state.pending;
+          delete state.reply;
           throw new Error('Review unavailable');
         });
         delete state.pending;
+        delete state.reply;
         d.handoffs.push(handoff);
         outcome = handoff.action;
         if (outcome !== reviewers[stage][1]) {

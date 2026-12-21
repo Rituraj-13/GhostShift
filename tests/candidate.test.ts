@@ -60,6 +60,15 @@ function fixture(t: TestContext) {
   }).join('');
   writeFileSync(join(directory, 'proposals.patch'), patch, { mode: 0o600 });
   const edit = ({ name, from, to }: typeof changes[number]) => ({ package: name, from, to });
+  const startedAt = '2026-10-01T12:00:00.000Z';
+  const log = `endurance-${randomUUID()}.jsonl`;
+  const samples = Array.from({ length: 60 }, (_, i) => {
+    const elapsedMs = (i + 1) * 1000;
+    return JSON.stringify({ pid: 1, batch: i + 1, startedAt, elapsedMs,
+      finishedAt: new Date(Date.parse(startedAt) + elapsedMs).toISOString(),
+      calls: 30, steady: 20, burst: 7, retained: 0, rss: 100, heapUsed: 10, peakRssBytes: 100 });
+  }).join('\n') + '\n';
+  writeFileSync(join(directory, log), samples, { mode: 0o600 });
   const decision = {
     runId: id, schema: 1, mode: 'local', status: 'verified', seconds: 60, trials: 32, calls: 6, maxCalls: 6,
     productionBlocked: true, reviewBlocked: true, candidate: { version: '7.0.6', clean: true },
@@ -71,7 +80,8 @@ function fixture(t: TestContext) {
       reviews: [{ trial: changes[1], confirmed: true, status: 'accepted', handoff: { edit: edit(changes[1]) } },
         { trial: { name: 'bytes' }, confirmed: true, status: 'rejected' }] },
     endurance: { seconds: 60, elapsedMs: 60000, batches: 60, calls: 1800, maxRetained: 0,
-      startedAt: '2026-10-01T12:00:00Z', finishedAt: '2026-10-01T12:01:00Z' },
+      peakRssBytes: 100, log, sha256: createHash('sha256').update(samples).digest('hex'),
+      startedAt, finishedAt: '2026-10-01T12:01:00.000Z' },
   };
   const save = () => {
     const payload = JSON.stringify({ decision, checkpoint: { phase: 'finished' } });
@@ -81,7 +91,9 @@ function fixture(t: TestContext) {
     const first = { runId: id, mode, event: 'start', gate: 'OK', revision: signal.revision, analysisId: 'analysis' };
     const last = { runId: id, mode, event: 'complete', status: 'verified', minutes: 1,
       at: '2026-10-01T12:01:05Z', changes, endurance: decision.endurance };
-    writeFileSync(join(directory, 'night.jsonl'), JSON.stringify(first) + '\n' + JSON.stringify(last) + '\n', { mode: 0o600 });
+    const pulse = { runId: id, mode, event: 'endurance', minute: 1, batches: 60, calls: 1800, maxRetained: 0 };
+    writeFileSync(join(directory, 'night.jsonl'), [first, pulse, last].map(r => JSON.stringify(r)).join('\n') + '\n',
+      { mode: 0o600 });
   };
   save();
   return { root, base, git, id, directory, decision, save };
@@ -102,6 +114,19 @@ test('prepare isolates a reproducible two-pin commit on the public parent and le
     git('show', base + ':examples/ms/package.json').replace('2.0.0', '2.1.3'));
   assert.equal(git('write-tree'), before);
   assert.equal(git('log', '-1', '--format=%s'), 'private history');
+});
+
+test('a valid summary cannot replace missing minutes or a corrupted worker sample', async t => {
+  const { root, id, directory, decision, save } = fixture(t);
+  const log = join(directory, 'night.jsonl');
+  const rows = readFileSync(log, 'utf8').split('\n');
+  rows.splice(1, 1);
+  writeFileSync(log, rows.join('\n'));
+  const check = () => candidate(['prepare', id], { root });
+  assert.match((await check()).reason!, /minutes/);
+  save();
+  writeFileSync(join(directory, decision.endurance.log), '{}\n');
+  assert.match((await check()).reason!, /Worker samples/);
 });
 
 test('open requires explicit opt-in, a fresh decision and a byte-exact proposal', async t => {
@@ -140,28 +165,47 @@ test('open requires explicit opt-in, a fresh decision and a byte-exact proposal'
   assert.ok(!JSON.stringify(actions).includes(id));
 });
 
-test('only current draft, candidate tree and passing PR-specific SonarCloud evidence clear the gate', async t => {
-  const { root, id, base } = fixture(t);
-  const { tree, branch, sha } = await candidate(['prepare', id], { root });
+async function publicDraft(t: TestContext, number = 1) {
+  const run = fixture(t);
+  const { root, id, base, git, decision } = run;
+  const prepared = await candidate(['prepare', id], { root });
+  const { tree, branch, sha } = prepared;
+  assert.ok(tree && branch && sha);
   const repo = { full_name: repository };
-  const pr = { number: 12, state: 'open', draft: true, base: { repo, ref: 'main', sha: base },
+  const main = { sha: base, commit: { tree: { sha: git('rev-parse', base + '^{tree}') } } };
+  const pr = { number, state: 'open', draft: true, merged: false, base: { repo, ref: 'main', sha: base },
     head: { repo, ref: branch, sha } };
-  const commit = { sha, parents: [{ sha: base }], commit: { author: { email }, committer: { email }, tree: { sha: tree } } };
-  const check = { id: 99, head_sha: sha, status: 'completed', conclusion: 'success',
-    app: { id: 12526, slug: 'sonarqubecloud' }, pull_requests: [{ number: 12 }] };
-  const sonar = { key: '12', branch, base: 'main', commit: { sha }, status: { qualityGateStatus: 'OK' } };
+  const commit = { sha, parents: [{ sha: base }], commit: {
+    author: { email }, committer: { email }, tree: { sha: tree },
+  } };
+  const check = { id: 99, head_sha: sha, status: 'completed', conclusion: 'success', name: 'SonarCloud Code Analysis',
+    app: { id: 12526, slug: 'sonarqubecloud' }, pull_requests: [{ number }] };
+  const ci = { ...check, id: 100, app: { id: 15368, slug: 'github-actions' }, name: 'GhostShift tests' };
+  const checks = { total_count: 2, check_runs: [check, ci] };
+  const sonar = { key: String(number), branch, base: 'main', commit: { sha }, status: { qualityGateStatus: 'OK' } };
   const request: typeof fetch = async input => {
     const path = new URL(String(input)).pathname;
-    if (path.endsWith('/commits/main')) return Response.json({ sha: base, commit: { tree: { sha: 'a'.repeat(40) } } });
-    if (path.endsWith('/pulls/12')) return Response.json(pr);
-    if (path.endsWith('/commits/' + encodeURIComponent(branch!))) return Response.json(commit);
-    if (path.endsWith('/check-runs')) return Response.json({ total_count: 1, check_runs: [check] });
+    const expected = '/repos/' + repository + '/commits/' + pr.head.sha;
+    if (path.endsWith('/commits/main')) return Response.json(main);
+    if (path.endsWith('/pulls/' + number)) return Response.json(pr);
+    if (path === expected) return Response.json(commit);
+    if (path === expected + '/check-runs') return Response.json(checks);
     if (path.endsWith('/project_pull_requests/list')) return Response.json({ pullRequests: [sonar] });
     throw new Error('Unexpected request');
   };
-  const verify = () => candidate(['check', id, '12'], { root, request });
-  assert.equal((await verify()).status, 'pass');
-  assert.equal((await candidate(['check-public', '12'], { root, request })).status, 'pass');
+  const options = { root, request, refresh: async () => decision.portfolio.signal };
+  const verify = () => candidate(['check', id, String(number)], options);
+  const checkPublic = () => candidate(['check-public', String(number)], options);
+  const compare = () => candidate(['compare', id, String(number)], options);
+  return { ...run, main, pr, commit, check, ci, checks, sonar, verify, checkPublic, compare, options, tree, sha };
+}
+
+test('only current draft, candidate tree and passing PR-specific SonarCloud evidence clear the gate', async t => {
+  const { verify, checkPublic, sonar, base, sha, check, commit, tree, pr } = await publicDraft(t, 12);
+  const strict = await verify();
+  assert.equal(strict.status, 'pass');
+  assert.equal(strict.provenance, 'original');
+  assert.equal((await checkPublic()).status, 'pass');
   sonar.status.qualityGateStatus = 'ERROR';
   assert.equal((await verify()).status, 'hold');
   sonar.status.qualityGateStatus = 'OK';
@@ -182,4 +226,114 @@ test('only current draft, candidate tree and passing PR-specific SonarCloud evid
   commit.commit.tree.sha = tree;
   pr.draft = false;
   assert.equal((await verify()).status, 'hold');
+});
+
+test('a single successful GhostShift Actions check must cover the verified draft head', async t => {
+  const { verify, checkPublic, check, ci, checks, base } = await publicDraft(t, 12);
+  const passed = await checkPublic();
+  assert.equal(passed.ci, 100);
+  assert.equal(passed.check, 99);
+  for (const patch of [{ head_sha: base }, { status: 'in_progress' }, { conclusion: 'failure' },
+    { name: 'Another job' }, { app: { ...ci.app, id: 999 } }, { app: { ...ci.app, slug: 'other' } },
+    { pull_requests: [{ number: 1 }] }, { id: 0 }]) {
+    checks.check_runs = [check, { ...ci, ...patch }];
+    const result = await verify();
+    assert.equal(result.status, 'hold');
+    assert.match(result.reason!, /GhostShift tests/);
+  }
+  checks.check_runs = [check, ci, { ...ci, id: 101 }];
+  checks.total_count = 3;
+  assert.equal((await checkPublic()).status, 'hold');
+  checks.check_runs = [check, { ...ci, pull_requests: [] }];
+  assert.equal((await checkPublic()).status, 'hold');
+  checks.total_count = 2;
+  assert.equal((await checkPublic()).status, 'pass');
+  check.pull_requests = [];
+  assert.equal((await checkPublic()).status, 'hold');
+});
+
+const firstHead = 'c04a54c37a8259b641220f430fb94fb736383a2c';
+
+async function updatedDraft(t: TestContext) {
+  const draft = await publicDraft(t);
+  const { base, pr, commit, sonar, check, ci } = draft;
+  const head = 'a'.repeat(40);
+  pr.head.sha = head;
+  commit.sha = head;
+  sonar.commit.sha = head;
+  check.head_sha = head;
+  ci.head_sha = head;
+  commit.parents = [{ sha: firstHead }, { sha: base }];
+  return { ...draft, head };
+}
+
+test('compare reports the exact two-pin files on a synchronized draft without claiming the run produced its commit', async t => {
+  const { verify, compare, checkPublic, head, tree, base, main } = await updatedDraft(t);
+  const result = await compare();
+  assert.equal(result.status, 'pass', result.reason);
+  assert.equal(result.provenance, 'same-files');
+  assert.equal(result.sha, head);
+  assert.equal(result.base, base);
+  assert.equal(result.baseTree, main.commit.tree.sha);
+  assert.equal(result.tree, tree);
+  assert.equal(result.gate, 'OK');
+  assert.equal(result.check, 99);
+  assert.equal(result.ci, 100);
+  assert.equal((await checkPublic()).status, 'pass');
+  assert.equal((await verify()).status, 'hold');
+});
+
+test('comparison holds on stale main evidence and reports a failed refresh without disclosing errors', async t => {
+  const { id, options, main, compare, tree, decision } = await updatedDraft(t);
+  const args = ['compare', id, '1'];
+  assert.equal((await candidate(['compare', id, '2'], options)).status, 'usage');
+  const stale = await candidate(args, { ...options, refresh: async () => ({
+    ...decision.portfolio.signal, analysisId: 'changed',
+  }) });
+  assert.equal(stale.status, 'hold');
+  assert.match(stale.reason!, /Main analysis/);
+  main.commit.tree.sha = tree;
+  const changed = await compare();
+  assert.equal(changed.status, 'hold');
+  assert.match(changed.reason!, /main revision or tree/);
+  assert.equal(changed.sha, undefined);
+  const offline = await candidate(args, { ...options, refresh: async () => { throw new Error('private'); } });
+  assert.equal(offline.status, 'hold');
+  assert.match(offline.reason!, /main analysis/);
+  assert.doesNotMatch(offline.reason!, /private/);
+});
+
+test('new commits on the existing draft require its exact two parents, verified files and owner', async t => {
+  const { base, commit, pr, compare, checkPublic, tree, sha } = await updatedDraft(t);
+  const expected = commit.parents;
+  for (const parents of [[base], [sha, base], [base, firstHead], [firstHead, sha], [firstHead, base, sha]]) {
+    commit.parents = parents.map(parent => ({ sha: parent }));
+    assert.equal((await compare()).status, 'hold');
+    assert.equal((await checkPublic()).status, 'hold');
+  }
+  commit.parents = expected;
+  commit.commit.tree.sha = base;
+  assert.equal((await compare()).status, 'hold');
+  commit.commit.tree.sha = tree;
+  commit.commit.committer.email = 'other@example.org';
+  assert.equal((await compare()).status, 'hold');
+  commit.commit.committer.email = email;
+  pr.merged = true;
+  assert.equal((await compare()).status, 'hold');
+  pr.merged = false;
+  pr.base.sha = sha;
+  assert.equal((await checkPublic()).status, 'hold');
+});
+
+test('a draft that moves while checks are read cannot acquire verified provenance', async t => {
+  const { options, id, pr, sha } = await updatedDraft(t);
+  const request: typeof fetch = async (input, init) => {
+    const response = await options.request(input, init);
+    if (String(input).includes('/check-runs')) pr.head.sha = sha;
+    return response;
+  };
+  const result = await candidate(['compare', id, '1'], { ...options, request });
+  assert.equal(result.status, 'hold');
+  assert.match(result.reason!, /draft/);
+  assert.equal(result.provenance, undefined);
 });

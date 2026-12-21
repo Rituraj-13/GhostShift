@@ -67,7 +67,7 @@ async function snapshot(name: TrialPackage, pin: { version: string; digest: stri
   return { files, locked };
 }
 
-async function measure(stage: string, name: TrialPackage, side: 'from' | 'to', regression: string) {
+async function prepare(stage: string, name: TrialPackage, side: 'from' | 'to', regression: string) {
   const pin = fixtures[name][side];
   const { files, locked } = await snapshot(name, pin);
   const app = trackedExample(name, await readRegular(join(root, 'examples', name, 'package.json')));
@@ -84,6 +84,10 @@ async function measure(stage: string, name: TrialPackage, side: 'from' | 'to', r
   for (const [file, text] of Object.entries(files)) {
     await writeFile(join(cwd, file), text, { flag: 'wx', mode: 0o600 });
   }
+  return cwd;
+}
+
+async function measure(cwd: string) {
   const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--max-old-space-size=64', 'regression.mjs'], {
     cwd, env: { LANG: 'C', TZ: 'UTC' }, timeout: 5000, maxBuffer: 4096, killSignal: 'SIGKILL',
   });
@@ -93,13 +97,21 @@ async function measure(stage: string, name: TrialPackage, side: 'from' | 'to', r
   return result as Record<string, boolean>;
 }
 
-async function compare(stage: string, name: TrialPackage): Promise<PackageTrial> {
+async function preparePair(stage: string, name: TrialPackage) {
   if (!packages.includes(name)) throw new Error('Unsupported package');
-  const { from, to, testHash } = fixtures[name];
+  const { testHash } = fixtures[name];
   const regression = await readRegular(join(root, 'examples', name, 'regression.mjs'));
   if (createHash('sha256').update(regression).digest('hex') !== testHash) throw new Error('Changed regression');
-  const before = await measure(stage, name, 'from', regression);
-  const after = await measure(stage, name, 'to', regression);
+  const before = await prepare(stage, name, 'from', regression);
+  const after = await prepare(stage, name, 'to', regression);
+  return { before, after };
+}
+
+async function compare(stage: string, name: TrialPackage): Promise<PackageTrial> {
+  const pair = await preparePair(stage, name);
+  const { from, to, testHash } = fixtures[name];
+  const before = await measure(pair.before);
+  const after = await measure(pair.after);
   if (!isDeepStrictEqual(Object.keys(before), Object.keys(after))) throw new Error('Missing package evidence');
   const cases = Object.keys(before).map(label => ({ label, before: before[label], after: after[label] }));
   const failed = cases.filter(c => !c.after).length;
@@ -110,15 +122,33 @@ async function compare(stage: string, name: TrialPackage): Promise<PackageTrial>
   return { name, from: from.version, to: to.version, cases, eligible: !failed && fixed > 0, reason, testHash };
 }
 
-export async function comparePackage(name: TrialPackage): Promise<PackageTrial> {
+async function withStage<T>(run: (stage: string) => Promise<T>) {
   const base = join(root, '.ghostshift');
   await ensureStateDirectory(base, true);
   const stage = await mkdtemp(join(base, '.package-'));
   try {
-    return await compare(stage, name);
+    return await run(stage);
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
+}
+
+export function comparePackage(name: TrialPackage): Promise<PackageTrial> {
+  return withStage(stage => compare(stage, name));
+}
+
+// Restore checks every input and any published copies. Only the scheduled
+// confirmation may execute fresh regressions on behalf of a saved review.
+export async function checkPackage(trial: PackageTrial, folder?: string) {
+  await withStage(async stage => {
+    await preparePair(stage, trial.name);
+    if (trial.from !== fixtures[trial.name].from.version || trial.to !== fixtures[trial.name].to.version
+      || trial.testHash !== fixtures[trial.name].testHash) throw new Error('Changed package evidence');
+    if (folder !== undefined) {
+      await privateDirectory(folder);
+      await checkCopies(stage, join(folder, trial.name));
+    }
+  });
 }
 
 type Edit = { package: string; from: string; to: string };

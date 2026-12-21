@@ -102,7 +102,7 @@ export async function checkTirion() {
     const signedIn = auth.profile === 'chatgpt' && auth.provider === 'chatgpt' && auth.section === 'openai_codex'
       && auth.effective_source === 'oauth' && auth.oauth_configured === true && auth.status === 'ok' && remaining > 0;
     // The final Verifier call happens after six hours of measurements. Reserve
-    // another 20 minutes for calibration and up to six bounded requests.
+    // another 20 minutes for calibration and up to nine bounded requests.
     return { profile, signedIn, coversShift: signedIn && remaining >= 380 * 60_000 };
   } catch {
     return { profile, signedIn: false, coversShift: false };

@@ -19,6 +19,7 @@ test('monitored rehearsal exercises all three applications and restores complete
   const updates: string[] = [];
   let samples = 0;
   let refreshes = 0;
+  const milestones: number[] = [];
   let restored = 0;
   const monitor: Monitor = {
     signal: { revision: 'a'.repeat(40), analysisId: 'test', total: 0, items: [],
@@ -32,6 +33,12 @@ test('monitored rehearsal exercises all three applications and restores complete
       }
     },
     refresh: async () => { refreshes++; },
+    milestone: async (slot, decision, signal) => {
+      assert.equal(updates.at(-1), 'sonar');
+      assert.equal(signal.aborted, false);
+      assert.equal(decision.runId, id);
+      milestones.push(slot);
+    },
     restore: d => { restored = d.events.length; },
     batch: point => { assert.equal(point.batches, ++samples); },
   };
@@ -97,4 +104,5 @@ test('monitored rehearsal exercises all three applications and restores complete
   assert.equal(restored, 7);
   assert.equal(samples, 60);
   assert.deepEqual(replay, d);
+  assert.deepEqual(milestones, [1, 5]);
 });

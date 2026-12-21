@@ -1,3 +1,7 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkPulse } from '../src/telemetry.ts';
@@ -134,4 +138,40 @@ test('recovery rejects a reordered plan, invalid readings or a missing rejection
   p.plan.failures.ms.before = 20;
   p.plan.queue[1].action = 'reassess';
   await assert.rejects(restore, /Invalid review plan/);
+});
+
+test('restoring confirmed reviews and matching a prior rejection never reruns package code', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'ghostshift-restore-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const runId = '65fcdeec-9bdd-40fc-98f9-ba31282c81c3';
+  const p = newPortfolio(signal);
+  p.samples = 20;
+  p.plan = await planReviews(p);
+  for (const { name } of p.plan.queue) {
+    const job = await investigatePackage(p, runId, folder, name);
+    await confirmReview(folder, job);
+    p.reviews.push(job);
+  }
+
+  const launches = t.mock.fn();
+  subscribe('child_process', launches);
+  t.after(() => { unsubscribe('child_process', launches); });
+  const restore = () => verifyPortfolio(structuredClone(p), runId, folder, true);
+  await restore();
+  const next = newPortfolio(signal);
+  next.samples = 20;
+  const previous = { runId, portfolio: p };
+  next.plan = await planReviews(next, previous);
+  assert.equal(next.plan.queue[1].action, 'reassess');
+  await verifyPortfolio(next, 'next', folder, false, previous);
+  assert.equal(launches.mock.callCount(), 0);
+
+  const row = p.reviews[1].trial.cases[0];
+  row.after = false;
+  await assert.rejects(restore);
+  assert.equal((await planReviews(next, previous)).queue[1].action, 'investigate');
+  row.after = true;
+  await writeFile(join(folder, 'ms', '2.1.3', 'regression.mjs'), 'throw new Error()');
+  await assert.rejects(restore, /Changed package contents/);
+  assert.equal(launches.mock.callCount(), 0);
 });

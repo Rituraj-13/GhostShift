@@ -2,6 +2,8 @@
 
 [![SonarQube Cloud quality gate](https://sonarcloud.io/api/project_badges/measure?project=Rituraj-13_GhostShift&metric=alert_status)](https://sonarcloud.io/project/overview?id=Rituraj-13_GhostShift)
 
+[![Free regression suite](https://github.com/Rituraj-13/GhostShift/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Rituraj-13/GhostShift/actions/workflows/verify.yml)
+
 **Which dependency updates earned a place in your next release?** On [p-map](https://github.com/sindresorhus/p-map) 7.0.2, a job can finish correctly while a callback remains attached to the caller’s `AbortSignal`. Two newer versions pass the usual success test but still retain listeners on jobs cancelled before they start.
 
 GhostShift runs three Omega agents through an overnight dependency review. Tirion proposes precise manifest edits, the host tests private copies, and SonarQube findings determine what needs attention first. The morning brief explains every local recommendation, including the updates that did nothing useful.
@@ -11,8 +13,9 @@ GhostShift runs three Omega agents through an overnight dependency review. Tirio
 | [Job queue](examples/queue/queue.mjs) | p-map 7.0.2 against 7.0.3, 7.0.5 and 7.0.6 | A passing success case can hide a callback leak after cancellation. |
 | [Deadline display](examples/ms/regression.mjs) | ms 2.0.0 against 2.1.3 | Early jobs have negative offsets. A parser can lose the sign or reject the value. |
 | [Memory display](examples/bytes/regression.mjs) | bytes 3.0.0 against 3.1.2 | A newer release must show a measurable benefit before the team accepts the work. |
+| [Rollout policy](examples/rollout/window.test.mjs) | Discover public semver releases from the locked 7.6.1 baseline | Verify the selected test on two fresh sets of copies. Keep this compatibility proposal separate. |
 
-[Inspect a repository](#inspect-a-repository) · [Review the draft](#review-the-draft) · [Run the full workflow](#prepare-an-uninterrupted-night-shift) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
+[Judge walkthrough](docs/overnight/finalist.md) · [Draft #1](https://github.com/Rituraj-13/GhostShift/pull/1) · [Tirion and Sonar evidence](docs/overnight/finalist.md#tirion-and-sonarqube) · [Inspect a repository](#inspect-a-repository) · [Review the draft](#review-the-draft) · [Run the full workflow](#prepare-an-uninterrupted-night-shift) · [Recovery demo](#interrupt-and-resume) · [Night Shift](https://www.wemakedevs.org/hackathons/nightshift)
 
 ## What the agents found
 
@@ -100,7 +103,7 @@ npm run assess -- examples/rollout --package semver --test-script test:rollout -
 git apply --check --directory=examples/rollout runs/review-ID/proposal.patch
 ```
 
-Only the selected name, versions, test identity, outcomes and handoff metadata go to the model. A verified decision exports the manifest and lockfile diff locally. The December 20 trial of the [rollout policy](examples/rollout/window.test.mjs) selected semver 7.6.3 from 7.6.1. Both passed the same stable-release and prerelease checks. This is a compatibility result on the selected tests. The overnight workload has a stricter requirement for measured improvement.
+Only the selected name, versions, test identity, outcomes and handoff metadata go to the model. A verified decision exports the manifest and lockfile diff locally. The December 20 trial of the [rollout policy](examples/rollout/window.test.mjs) selected semver 7.6.3 from 7.6.1. Both passed the same stable-release and prerelease checks. This is a compatibility result on the selected tests. The three core applications require a measured improvement. A separate [watchlist](watchlist.json) brings the rollout job into the monitored schedule. It accepts up to eight ordered, explicitly trusted projects and selects the first with an eligible update. The script runs with local user permissions. Review the project, script, exact public dependency and lockfile before opting in. Changing the watchlist for a monitored run requires a newly analyzed main revision.
 
 The inventory command can also export a review patch with `--patch`. For locked caret or tilde ranges this proposes switching to an exact version. Check `proposal.spec` and `proposal.from` for the original range and installed version. The agent command requires an exact initial pin.
 
@@ -110,12 +113,12 @@ The [drafts on GitHub](https://github.com/Rituraj-13/GhostShift/pulls) provide a
 
 ```sh
 git fetch origin main
-npm run candidate -- check-public <pr-number>
+npm run candidate -- check-public 1
 ```
 
-Replace `<pr-number>` with the draft number. The command checks the open draft, public parent, exact two-file tree, commit identity and the SonarQube Cloud verdict for that head on both services. It holds if the data is missing, the base has moved or the checks disagree. A green check on main alone cannot approve the candidate.
+This read-only check verifies the draft, expected ancestry, exact two-file tree, no-reply identity, GitHub Actions tests and SonarQube Cloud verdict for the same head. The workflow uses a read-only token and installs locked dependencies without lifecycle scripts. It holds if the data is missing, the base has moved or the checks disagree. A green check on main alone cannot approve the candidate.
 
-Maintainers can run `npm run candidate -- prepare <shift-id>` to reconstruct the proposed commit privately. The separate `open <shift-id> --publish-draft` action requires an explicit publication decision, the owner's GitHub CLI login, the same clean main analysis and the exact verified p-map and ms edits. The draft branch is single-use. Run `npm run candidate -- check <shift-id> <pr-number>` to also bind the public checks to the private log and checkpoint. No command merges a PR or requests a reviewer.
+Maintainers can run `npm run candidate -- prepare <shift-id>` to reconstruct the proposed commit privately. The separate `open <shift-id> --publish-draft` action requires an explicit publication decision, the owner's GitHub CLI login, the same clean main analysis and the exact verified p-map and ms edits. The draft branch is single-use. The strict `check <shift-id> <pr-number>` command requires the original commit. A later shift can independently reconstruct the same files. Run `npm run candidate -- compare <shift-id> 1` to verify this separate provenance against the saved log, checkpoint, patch, current analysis, PR tree and checks. The draft may incorporate the new main as a second parent. No command merges a PR or requests a reviewer.
 
 ## Prepare an uninterrupted night shift
 
@@ -125,11 +128,11 @@ Use a Linux desktop session with a running systemd user manager and permission t
 | --- | --- |
 | `npm run preflight` | Tests the sleep blocker, Node and package pins, Omega, locking, private storage, Tirion role, local ChatGPT sign-in and the exact main gate. No model request. |
 | `npm run night:rehearse` | Repeats preflight and runs all seven stages, including a 60-second workload, with deterministic decisions and zero model requests. Waits for completion. |
-| `npm run night:diagnose` | Runs the real Tirion agents and three applications on a 60-second workload. Uses up to six requests from the signed-in account. |
-| `npm run night:start` | Starts a background service. It rechecks readiness before any model request, then runs the live shift with up to six ChatGPT requests. |
+| `npm run night:diagnose` | Runs the real Tirion agents, the 60-second worker and the configured npm job. Uses up to nine requests from the signed-in account. |
+| `npm run night:start` | Starts a background service. It rechecks readiness before any model request, including a read-only check of draft #1. The shift allows up to nine ChatGPT requests. |
 | `npm run night:status` | Reads the recent live service journal. Check for a successful preflight and a fresh run ID. A service launch alone cannot establish either. |
 
-The preflight checks the local sign-in for six hours plus 20 minutes of preparation and review time. It cannot verify remaining plan allowance or future network availability. A monitored live run reserves six requests for six distinct handoffs. Invalid responses stop the run without borrowing from a later stage. No metered API key, Vortex entitlement or paid trial is needed.
+The preflight checks the local sign-in for six hours plus 20 minutes of preparation and review time. It cannot verify remaining plan allowance or future network availability. The six core handoffs have one request each. The configured project has a separate ceiling of three. It queries public npm metadata and sends selected versions, test outcomes, test identity and handoffs through Tirion. Invalid core responses stop the run. An inconclusive repository trial holds that proposal. No metered API key, Vortex entitlement or paid trial is needed.
 
 ### What happens overnight
 
@@ -137,13 +140,14 @@ The preflight checks the local sign-in for six hours plus 20 minutes of preparat
 2. **Choose a queue change.** GhostShift tests all three alternative releases in disposable previews using the baseline regression. Observer reviews the failure, Investigator proposes the exact pin, and Verifier authorizes a fresh trial. The result must match the selected preview, including test and manifest hashes. Live proposals come from Tirion through Omega. Every edit is limited to a named package, current version and tested alternative. No model-authored program runs.
 3. **Test real measurements.** Every second the same process exercises the queue. Each elapsed time and peak resident memory reading becomes a regression input for both versions of the display packages. Decisions use the measured number of failures and the same regression file for each release pair.
 4. **Adapt the review order.** Each hour the host rechecks main and its issue set. At hour two it ranks the display packages using matching findings, measured failures and confirmed past rejections. A matching rejection prompts a fresh search for counterevidence. The dashboard explains the order. Hours two and four trigger fresh decisions, and hours three and five repeat their checks independently. Hour six closes the interval for the Verifier. A diagnostic compresses each hour into ten seconds.
-5. **Review the output.** Open `runs/<shift-id>/dashboard.html` during the run. It refreshes every four seconds and shows the latest timestamp. The final [report](src/desk.ts) includes outcomes, a comparison per test, resource history, SonarQube analysis identity and recovery status. Inspect `review.md` and the accepted manifest edits in `proposals.patch`. The matching npm locks stay in the private copies. The gate covers main only. A proposed candidate requires its own review and gate before merge.
+5. **Review a trusted project.** At hour one the [configured job](src/watch.ts) checks the baseline and tries the preferred stable patch first. A failed regression can trigger a same-major fallback. A trial needs all three roles to agree. Hour five repeats the chosen change independently and withdraws the patch on disagreement. Compatible diagnostic evidence can inform this job. The core review history stays specific to its mode and duration.
+6. **Review the output.** Open `runs/<shift-id>/dashboard.html` during the run. It refreshes every four seconds and shows the latest timestamp. The final [report](src/desk.ts) includes outcomes, a comparison per test, resource history, SonarQube analysis identity and recovery status. Inspect `review.md` and the accepted manifest edits in `proposals.patch`. The matching npm locks stay in the private copies. The launcher closes the original log before checking the draft. Open `handover.html` for the printable one-page summary and `candidate-gate.json` for provenance and check IDs. A held draft leaves the measurements intact and returns a nonzero status. The extra job has separate `watch.json` evidence and, when verified, a local `watch.patch`. Draft #1 contains only p-map and ms.
 
-For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final decision. Rehearsals and short live diagnostics cannot satisfy the six-hour requirement. A completed run records what happened on these eight pinned package versions only.
+For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final decision. Rehearsals and short live diagnostics cannot satisfy the six-hour requirement. A completed run records what happened on the eight pinned core versions and the discovered releases recorded for the selected project.
 
 Look in `runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. The private run directory is ignored by Git.
 
-If the service stops, keep the original evidence. The service never restarts automatically. Start a fresh attempt for a new six-hour interval. A resumed job can demonstrate recovery separately. An emergency stop with `systemctl --user stop ghostshift-night.service` ends the current attempt.
+If the service stops, keep the original evidence. Use `npm run night:resume-diagnostic -- <id>` only for an interrupted short diagnostic. A validated core response saved before the stage commit can be replayed without another request. With no saved response, further dispatch is blocked. Confirmed package trials are checked against saved evidence without rerunning the regression. Recovery starts a fresh measurement interval. The service never restarts automatically. Start a fresh attempt for a new six-hour interval. A resumed job can demonstrate recovery separately. An emergency stop with `systemctl --user stop ghostshift-night.service` ends the current attempt.
 
 ### Short diagnostics
 
@@ -220,11 +224,11 @@ Each trial runs in a separate process. Workers compare callback identities over 
 
 ## Scope and credits
 
-Only these trusted local releases are supported. Workers retain normal OS access. Each has a 128 MiB V8 old-space limit, a 15-second deadline and a combined 256 KiB output cap. The controller enforces a 20-second timeout per worker. Total memory use can exceed the old-space limit.
+The benchmark covers only these trusted local releases. Workers retain normal OS access. Each has a 128 MiB V8 old-space limit, a 15-second deadline and a combined 256 KiB output cap. The controller enforces a 20-second timeout per worker. Total memory use can exceed the old-space limit.
 
 [Omega Core](https://github.com/future-agi/omega) 1.5.0 runs the calibration, agent handoffs and checkpointed maintenance stages. Verified decisions stay private until a maintainer explicitly opens the narrowly scoped [draft](#review-the-draft). The one-minute and six-hour workloads never publish. After an update, the historical calibration remains reproducible and the patch exporter skips pins already adopted.
 
-Tirion also contributed the repository review instructions and the bounded retry policy for public reads. Temporary timeouts and selected network errors permit up to three read attempts. Stale or negative findings still stop the affected work. GhostShift never retries an uncertain model request, Git push or PR creation automatically.
+Tirion drafted the [GitHub workflow](.github/workflows/verify.yml), the initial [handover renderer](src/handover.ts) and the explicit [inventory ordering](src/inventory-order.ts). Codex reviewed the output, integrated the scheduler, proof checks and reports, and wrote regression tests. Tirion also contributed the repository review instructions and the bounded retry policy for public reads. Temporary timeouts and selected network errors permit up to three read attempts. Stale or negative findings still stop the affected work. GhostShift never retries an uncertain model request, Git push or PR creation automatically.
 
 Tirion wrote the structured pin proposal contract, issue routing and elapsed-time and memory regression checks. Tirion built the original CLI, benchmark, workflow, agent roles, provider bridge and associated tests. Codex contributed planning, TypeScript fixes, the sample queue, orchestration, endurance and recovery checks, reports, additional tests and documentation. Codex also integrated the overnight scheduler, bounded Cloud reader, package fixtures, dashboard and review exports. See the [project history](docs/wiki/index.md) for the milestones.
 
