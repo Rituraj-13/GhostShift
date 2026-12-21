@@ -11,7 +11,8 @@ import { preflight } from './preflight.ts';
 import { assessQuality } from './quality.ts';
 import { readSonarSignal, validSignal, type SonarSignal } from './sonar-actions.ts';
 import { priorityQueue, reviewConstraint } from './routing.ts';
-import { portfolioComplete } from './portfolio.ts';
+import { finishedNight, roles } from './night-evidence.ts';
+import { candidate } from './candidate.ts';
 import { privateDirectory, validRunId } from './workflow.ts';
 import { createView, publishView, syncView } from './view.ts';
 import type { Desk } from './desk.ts';
@@ -20,29 +21,7 @@ import { readWatch } from './watch.ts';
 import { loadWatchlist } from './watch-storage.ts';
 import { writeBrief } from './brief.ts';
 
-const roles = new Map([['observe', 'observer'], ['investigate', 'investigator'],
-  ['authorize', 'verifier'], ['verify', 'verifier']]);
-
-function validProvider(d: Decision, model: boolean) {
-  if (!model) return d.mode === 'offline' && d.calls === 0 && d.receipts.length === 0 && d.maxCalls === 0;
-  const stages = [...roles.keys(), 'ms', 'bytes'];
-  return d.mode === 'local' && d.maxCalls === 6 && d.calls === stages.length
-    && d.receipts.length === d.calls && stages.every(stage =>
-      d.receipts.some(r => r.stage === stage && r.requests === 1));
-}
-
-// Only a fresh, single invocation can close a live log. Recovery has its own record.
-export function finishedNight(d: Decision, mode: NightMode, minutes: number) {
-  const seconds = mode === 'live' ? 21_600 : 60;
-  const timed = d.endurance;
-  return validProvider(d, mode !== 'offline-rehearsal') && d.status === 'verified'
-    && d.trials === 32 && d.handoffs.length === 4 && d.seconds === seconds
-    && d.portfolio?.samples === seconds && portfolioComplete(d.portfolio)
-    && [...roles.values()].every((role, i) => d.handoffs[i].role === role)
-    && d.events.length === 7 && minutes === seconds / 60 && timed?.seconds === seconds
-    && timed.batches === seconds && timed.calls === seconds * 30 && timed.maxRetained === 0
-    && timed.elapsedMs >= seconds * 1000 && Date.parse(timed.finishedAt) - Date.parse(timed.startedAt) >= seconds * 1000;
-}
+export { finishedNight } from './night-evidence.ts';
 
 async function refresh(signal: SonarSignal) {
   const quality = await assessQuality({ project: 'Rituraj-13_GhostShift', region: 'eu' });
@@ -107,7 +86,7 @@ function watch(desk: Desk, signal: SonarSignal, directory: string, record: Recor
 async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string) {
   if (mode !== 'offline-rehearsal') await loadWatchlist(fileURLToPath(projectPaths().root));
   if (mode === 'live') {
-    const gate = await (await import('./candidate.ts')).candidate(['check-public', '1']);
+    const gate = await candidate(['check-public', '1']);
     if (gate.status !== 'pass' || gate.base !== signal.revision) {
       console.error('No shift started. Draft #1 must pass on current main.', gate.reason);
       return 1;
