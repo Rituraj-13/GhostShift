@@ -283,6 +283,17 @@ test('compare reports the exact two-pin files on a synchronized draft without cl
   assert.equal((await verify()).status, 'hold');
 });
 
+test('a second synchronization must extend the already verified draft and current main', async t => {
+  const { commit, checkPublic, base } = await updatedDraft(t);
+  const previous = '0d0193e691505f886d9f668b3da6b0228194c352';
+  commit.parents = [{ sha: previous }, { sha: base }];
+  assert.equal((await checkPublic()).status, 'pass');
+  commit.parents[0].sha = 'd'.repeat(40);
+  assert.equal((await checkPublic()).status, 'hold');
+  commit.parents = [{ sha: base }, { sha: previous }];
+  assert.equal((await checkPublic()).status, 'hold');
+});
+
 test('comparison holds on stale main evidence and reports a failed refresh without disclosing errors', async t => {
   const { id, options, main, compare, tree, decision } = await updatedDraft(t);
   const args = ['compare', id, '1'];

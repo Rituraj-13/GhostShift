@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { projectPaths } from './local.ts';
 import { verifyEndurance } from './endurance.ts';
 import type { Decision } from './maintenance.ts';
-import { finishedNight } from './night.ts';
+import { finishedNight } from './night-evidence.ts';
 import { assessQuality, publicMain } from './quality.ts';
 import { publicJson } from './recovery.ts';
 import { readSonarSignal, validSignal, type SonarSignal } from './sonar-actions.ts';
@@ -244,6 +244,8 @@ async function cloudGate(request: typeof fetch, pr: number, plan: Plan) {
 // PR #1 may advance from its known first commit by incorporating current main.
 // No other history is equivalent, even when it happens to contain the same files.
 const initialHead = 'c04a54c37a8259b641220f430fb94fb736383a2c';
+// The first synchronized draft was verified before the launcher maintenance PR.
+const checkedHead = '0d0193e691505f886d9f668b3da6b0228194c352';
 const initialBase = '327f1f9fce6f5b204bbd079268aa91e69341b0d1';
 
 function verifyCommit(record: Commit, pr: number, plan: Plan) {
@@ -253,8 +255,9 @@ function verifyCommit(record: Commit, pr: number, plan: Plan) {
     'Unexpected candidate identity');
   const parents = record.parents.map(parent => parent.sha);
   if (pr === 1 && base !== initialBase) {
-    requireMatch(sha !== initialHead && isDeepStrictEqual(parents, [initialHead, base]),
-      'Expected the original draft followed by current main as parents');
+    const parent = parents[0];
+    requireMatch((parent === initialHead || parent === checkedHead) && sha !== parent
+      && isDeepStrictEqual(parents, [parent, base]), 'Expected a verified draft followed by current main as parents');
   } else {
     requireMatch((pr !== 1 || sha === initialHead) && isDeepStrictEqual(parents, [base]),
       'Expected the original candidate on current main');

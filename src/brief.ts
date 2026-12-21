@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Report } from './candidate.ts';
+import { candidate, type Report } from './candidate.ts';
 import type { Desk } from './desk.ts';
 import { handoverHtml, handoverMarkdown, type Handover } from './handover.ts';
 import type { Decision } from './maintenance.ts';
@@ -59,7 +59,7 @@ export function buildBrief(desk: Desk, d: Decision, job?: WatchEvidence, report?
 }
 
 export async function writeBrief(directory: string, desk: Desk, d: Decision, job?: WatchEvidence,
-  compare = async (id: string) => (await import('./candidate.ts')).candidate(['compare', id, '1'])) {
+  compare = (id: string) => candidate(['compare', id, '1'])) {
   async function save(file: string, body: string) {
     const temp = join(directory, randomUUID() + '.tmp');
     await writeFile(temp, body, { mode: 0o600, flag: 'wx' });
