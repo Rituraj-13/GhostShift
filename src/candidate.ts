@@ -161,7 +161,7 @@ interface Commit {
 interface Checks {
   total_count: number;
   check_runs: { name?: string; app?: { slug: string; id: number }; head_sha: string; id: number; status: string;
-    conclusion: string; pull_requests: { number: number }[] }[];
+    conclusion: string; check_suite?: { id: number }; pull_requests: { number: number }[] }[];
 }
 interface Cloud {
   pullRequests: { key: string; branch: string; base: string; commit?: { sha: string };
@@ -218,17 +218,36 @@ async function draftHead(request: typeof fetch, pr: number, plan: Plan, expected
   return head.sha;
 }
 
+type CheckRun = Checks['check_runs'][number];
+
+function passedOnHead(check: CheckRun, sha: string, appId: number) {
+  return check.app?.id === appId && check.head_sha === sha
+    && Number.isSafeInteger(check.id) && check.id > 0 && check.status === 'completed' && check.conclusion === 'success'
+    && Array.isArray(check.pull_requests);
+}
+
+// Reopening a PR starts a separate Actions suite. Every result must agree.
+function independentSuites(matches: CheckRun[]) {
+  const suites = matches.map(check => check.check_suite?.id);
+  return suites.every(id => id !== undefined && Number.isSafeInteger(id) && id > 0)
+    && new Set(suites).size === matches.length
+    && new Set(matches.map(check => check.id)).size === matches.length;
+}
+
 function passingCheck(checks: Checks, pr: number, sha: string, app: 'sonarqubecloud' | 'github-actions') {
   const sonar = app === 'sonarqubecloud';
   const name = sonar ? 'SonarCloud Code Analysis' : 'GhostShift tests';
   const matches = checks.check_runs.filter(item => item.app?.slug === app && item.name === name);
-  const check = matches[0];
-  requireMatch(matches.length === 1 && check.app?.id === (sonar ? 12526 : 15368) && check.head_sha === sha
-    && Number.isSafeInteger(check.id) && check.id > 0 && check.status === 'completed' && check.conclusion === 'success'
-    && Array.isArray(check.pull_requests) && (check.pull_requests.some(pull => pull.number === pr)
-      || (!sonar && check.pull_requests.length === 0)),
-  sonar ? 'No successful GitHub SonarCloud check for this PR and head' : 'GhostShift tests did not pass on this draft head');
-  return check.id;
+  const single = matches.length === 1;
+  const reason = sonar ? 'No unique successful SonarCloud check for this PR and head'
+    : 'GhostShift tests are missing, ambiguous or unsuccessful on this draft head';
+  requireMatch(single || (!sonar && matches.length > 1 && independentSuites(matches)), reason);
+  for (const check of matches) {
+    requireMatch(passedOnHead(check, sha, sonar ? 12526 : 15368), reason);
+    const linked = check.pull_requests.some(pull => pull.number === pr);
+    requireMatch(linked || (single && !sonar && check.pull_requests.length === 0), reason);
+  }
+  return Math.max(...matches.map(check => check.id));
 }
 
 async function cloudGate(request: typeof fetch, pr: number, plan: Plan) {
@@ -244,8 +263,8 @@ async function cloudGate(request: typeof fetch, pr: number, plan: Plan) {
 // PR #1 may advance from its known first commit by incorporating current main.
 // No other history is equivalent, even when it happens to contain the same files.
 const initialHead = 'c04a54c37a8259b641220f430fb94fb736383a2c';
-// Last checked draft before publishing the top-level run log.
-const checkedHead = '1ea245bc070f6bd913c4e105f2733f74bc1ae674';
+// Last verified draft before adding independent suite checks.
+const checkedHead = 'ab66b2f182a25b5eb9d8a9d283fb9957dd316f28';
 const initialBase = '327f1f9fce6f5b204bbd079268aa91e69341b0d1';
 
 function verifyCommit(record: Commit, pr: number, plan: Plan) {
