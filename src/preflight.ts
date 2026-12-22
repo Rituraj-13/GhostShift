@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { access, open, readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkInstallation, projectPaths, type Health } from './local.ts';
+import { checkInstallation, privateRuns, projectPaths, type Health } from './local.ts';
 import { isRecord } from './model.ts';
 import { assessQuality, type QualityOptions, type QualityReport } from './quality.ts';
 import { checkTirion } from './tirion.ts';
@@ -40,14 +40,14 @@ async function storage() {
   // A fresh checkout has neither directory. Check the nearest existing
   // parent without creating run records or following symlinks.
   const directories = new Set<string>();
-  for (const name of ['.ghostshift', '.ghostshift/shifts', 'runs']) {
+  for (const name of ['.ghostshift', '.ghostshift/shifts', privateRuns]) {
     const path = join(root, name);
     try {
       await privateDirectory(path, false);
       directories.add(path);
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
-      if (name !== '.ghostshift/shifts') directories.add(root);
+      if (name === '.ghostshift') directories.add(root);
     }
   }
   let minimumMiB = Infinity;
@@ -90,7 +90,7 @@ export async function preflight(
   check('Locking', locks, 'Directory lock acquired and released', 'Check /usr/bin/flock and local directory locking');
   // The endurance log is bounded at 8 MiB. Leave headroom for snapshots, atomic writes and reports.
   check('Evidence', space !== null && space >= 32, `${space} MiB available for private checkpoints and reports`,
-    space === null ? 'Check private 0700 directories and write access for .ghostshift and runs'
+    space === null ? 'Check private 0700 directories and write access for .ghostshift and its subdirectories'
       : `Only ${space} MiB available. Allow 32 MiB for logs and checkpoints`);
   check('Tirion isolation', home, 'Writable home for temporary sessions', 'Tirion needs a writable home for temporary sessions');
   check('Tirion role', tirion.profile, 'Workspace build role profile:chatgpt/gpt-6.1-sol',

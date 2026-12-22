@@ -1,0 +1,19 @@
+{
+  "run": "8b3e0da1-7922-4a4e-8875-b80cb347913d",
+  "startedAt": "2026-12-21T06:52:53.683Z",
+  "finishedAt": "2026-12-21T12:52:53.684Z",
+  "pid": 896517,
+  "elapsedMs": 21600000,
+  "wallMs": 21600001,
+  "maxGapMs": 1003,
+  "batches": 21600,
+  "minutes": 360,
+  "operations": 648000,
+  "peakRssBytes": 86839296,
+  "maxRetained": 0,
+  "attempts": 9,
+  "handoffs": 9,
+  "workerSHA256": "31958af75c5d6d8f3f00174ad972c36b8a44277c3b63676cc4ad7e63a161cadd",
+  "main": "b8270a340851f263edc858ca3d487df71dbfac46",
+  "draft": "c0fe04687d8c81c7e01447a4c0779f950ff2af48"
+}

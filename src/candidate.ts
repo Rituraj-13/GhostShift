@@ -5,7 +5,7 @@ import { mkdtemp, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { projectPaths } from './local.ts';
+import { privateRuns, projectPaths } from './local.ts';
 import { verifyEndurance } from './endurance.ts';
 import type { Decision } from './maintenance.ts';
 import { finishedNight } from './night-evidence.ts';
@@ -47,7 +47,7 @@ async function refreshEvidence(request: typeof fetch) {
 }
 
 async function verifiedRun(root: string, id: string, base: string, patch: string, refresh?: Refresh) {
-  const dir = join(root, 'runs', id);
+  const dir = join(root, privateRuns, id);
   const saved = JSON.parse(await evidence(join(root, '.ghostshift', 'shifts', id), 'state.json'));
   requireMatch(createHash('sha256').update(saved.payload).digest('hex') === saved.sha256, 'Checkpoint changed');
   const state = JSON.parse(saved.payload);
@@ -244,8 +244,8 @@ async function cloudGate(request: typeof fetch, pr: number, plan: Plan) {
 // PR #1 may advance from its known first commit by incorporating current main.
 // No other history is equivalent, even when it happens to contain the same files.
 const initialHead = 'c04a54c37a8259b641220f430fb94fb736383a2c';
-// Last head verified by the six-hour run, before publishing the handover.
-const checkedHead = 'c0fe04687d8c81c7e01447a4c0779f950ff2af48';
+// Last checked draft before publishing the top-level run log.
+const checkedHead = '1ea245bc070f6bd913c4e105f2733f74bc1ae674';
 const initialBase = '327f1f9fce6f5b204bbd079268aa91e69341b0d1';
 
 function verifyCommit(record: Commit, pr: number, plan: Plan) {

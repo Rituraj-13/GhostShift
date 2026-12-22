@@ -11,7 +11,16 @@ coverage/
 *.key
 *.pem
 
-/runs/
+# Publish only the reviewed Night Shift files. Ignore all other run artifacts.
+/runs/*
+!/runs/night-shift-2026/
+/runs/night-shift-2026/*
+!/runs/night-shift-2026/night.jsonl
+!/runs/night-shift-2026/verification.json
+!/runs/night-shift-2026/Morning-brief.pdf
+!/runs/night-shift-2026/SHA256SUMS
+!/runs/night-shift-2026/README.md
+
 /.ghostshift/
 /.ghostshift-test-*/
 /.omega/

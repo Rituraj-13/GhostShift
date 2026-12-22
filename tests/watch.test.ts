@@ -9,7 +9,7 @@ import { privateDirectory } from '../src/workflow.ts';
 const revision = 'b'.repeat(40);
 async function shift(t: TestContext) {
   const runId = randomUUID();
-  const directory = join(process.cwd(), 'runs', runId);
+  const directory = join(process.cwd(), '.ghostshift', 'runs', runId);
   await privateDirectory(directory, true);
   t.after(() => rm(directory, { recursive: true, force: true }));
   return { runId, directory, revision, complete: async (): Promise<string> => assert.fail('Unexpected model call') };
