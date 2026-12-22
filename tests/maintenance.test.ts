@@ -99,7 +99,7 @@ test('offline Omega resumes a failed calibration and reuses the final decision w
   const { runId, calibrationRunId } = output[0];
   assert.ok(validRunId(runId) && validRunId(calibrationRunId));
   const folder = join(root, '.ghostshift', 'shifts', runId);
-  const reports = join(root, 'runs', runId);
+  const reports = join(root, '.ghostshift', 'runs', runId);
   for (const path of [folder, reports, join(root, '.ghostshift', calibrationRunId)]) {
     t.after(() => rm(path, { recursive: true, force: true }));
   }

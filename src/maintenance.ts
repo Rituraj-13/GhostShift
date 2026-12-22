@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentWorkflowRunner, defineWorkflow, toolStep, type AgentWorkflowCheckpoint } from '@future-agi/omega-core';
 import { invokeAgent, validate, type Context, type Handoff, type Role } from './crew.ts';
-import { projectPaths } from './local.ts';
+import { privateRuns, projectPaths } from './local.ts';
 import { isRecord, scenarios, versions, valid } from './model.ts';
 import { buildResults } from './presentation.ts';
 import { renderMarkdown, renderReport } from './report.ts';
@@ -348,7 +348,7 @@ async function restore(path: string, runId: string, mode: Mode): Promise<State> 
     requireEvidence(d.endurance.seconds === d.seconds
       && Date.parse(d.endurance.startedAt) >= Date.parse(d.events[4].at)
       && Date.parse(d.endurance.finishedAt) <= Date.parse(d.events[5].at));
-    const out = join(root, 'runs', runId);
+    const out = join(root, privateRuns, runId);
     await privateDirectory(out, false);
     await verifyEndurance(out, d.endurance);
   }
@@ -490,7 +490,7 @@ async function supervisedEndurance(state: State, folder: string, monitor: Monito
   const d = state.decision;
   const p = d.portfolio!;
   const seconds = d.seconds!;
-  const out = join(root, 'runs', d.runId);
+  const out = join(root, privateRuns, d.runId);
   // A recovered shift keeps finished reviews, never the previous worker's clock.
   const { samples, failures } = newPortfolio(p.signal);
   Object.assign(p, { samples, failures });
@@ -585,7 +585,7 @@ async function runStages(state: State, folder: string, launch: Launch, save: () 
         outcome = pin;
       } else if (stage === 'endurance') {
         requireEvidence(d.seconds && d.candidate?.version === '7.0.6' && confirmed(d.baseline, d.candidate, d.matrix));
-        const out = join(root, 'runs', d.runId);
+        const out = join(root, privateRuns, d.runId);
         const summary = monitor ? await supervisedEndurance(state, folder, monitor, save)
           : await runEndurance(out, d.seconds);
         await verifyEndurance(out, summary);
@@ -657,7 +657,7 @@ async function runShift(options: Options, runId: string, launch: Launch, monitor
       requireEvidence(d.seconds === options.seconds && d.maxCalls === options.maxCalls);
       if (options.runId) monitor.restore(d);
     }
-    const out = join(root, 'runs', runId);
+    const out = join(root, privateRuns, runId);
     await privateDirectory(out, true);
     if (options.runId) console.error(`Restored ${d.events.length} completed stages · ${d.calls} model calls already used`);
     const save = async () => {
@@ -707,9 +707,9 @@ export async function shiftMain(args: string[], launch: Launch): Promise<number>
       `GhostShift ${d.mode} | ${runId} | ${d.status}`, d.reason,
       `${d.trials}/32 trials | ${d.handoffs.length}/4 handoffs | ${d.calls}/${d.maxCalls} model calls`,
       ...[d.baseline, d.candidate].flatMap(s => s ? [`p-map ${s.version} | retained [${s.retained.join(', ')}]`] : []),
-      ...(d.endurance ? [`Candidate endurance | ${d.endurance.calls} calls over ${d.endurance.elapsedMs} ms | runs/${runId}/${d.endurance.log}`] : []),
+      ...(d.endurance ? [`Candidate endurance | ${d.endurance.calls} calls over ${d.endurance.elapsedMs} ms | ${privateRuns}/${runId}/${d.endurance.log}`] : []),
       `Optional Vortex · ${d.vortex.reason} | Production and review blocked`,
-      `runs/${runId}/decision.json`, `runs/${runId}/report.md`, `runs/${runId}/report.html`,
+      `${privateRuns}/${runId}/decision.json`, `${privateRuns}/${runId}/report.md`, `${privateRuns}/${runId}/report.html`,
     ].join('\n'));
     return d.status === 'verified' ? 0 : d.status === 'blocked' ? 1 : 3;
   } catch {

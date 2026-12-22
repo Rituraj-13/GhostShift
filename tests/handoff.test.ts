@@ -77,7 +77,7 @@ test('a returned handoff survives interruption at the last budgeted call and unc
   const raw = await readFile(path, 'utf8');
   const { decision } = JSON.parse(JSON.parse(raw).payload);
   t.after(async () => {
-    for (const dir of [folder, join(root, 'runs', id), join(root, '.ghostshift', decision.calibrationRunId)]) {
+    for (const dir of [folder, join(root, '.ghostshift', 'runs', id), join(root, '.ghostshift', decision.calibrationRunId)]) {
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -115,7 +115,7 @@ test('a diagnostic can finish applying a package reply without repeating it or b
   const raw = await readFile(join(folder, 'state.json'), 'utf8');
   const { decision } = JSON.parse(JSON.parse(raw).payload);
   t.after(async () => {
-    for (const dir of [folder, join(root, 'runs', id), join(root, '.ghostshift', decision.calibrationRunId)]) {
+    for (const dir of [folder, join(root, '.ghostshift', 'runs', id), join(root, '.ghostshift', decision.calibrationRunId)]) {
       await rm(dir, { recursive: true, force: true });
     }
   });

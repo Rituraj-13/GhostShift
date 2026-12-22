@@ -46,7 +46,7 @@ function fixture(t: TestContext) {
   writeFileSync(join(root, 'private'), 'staged');
   git('add', 'private');
   const id = randomUUID();
-  const directory = join(root, 'runs', id);
+  const directory = join(root, '.ghostshift', 'runs', id);
   const checkpoint = join(root, '.ghostshift', 'shifts', id);
   for (const path of [directory, checkpoint]) mkdirSync(path, { recursive: true, mode: 0o700 });
   const signal = { revision: base, analysisId: 'analysis', total: 0, items: [],
@@ -283,12 +283,12 @@ test('compare reports the exact two-pin files on a synchronized draft without cl
   assert.equal((await verify()).status, 'hold');
 });
 
-test('handover synchronization accepts the six-hour draft parent and holds superseded or reversed ancestry', async t => {
+test('run log synchronization accepts the last checked draft parent and holds superseded or reversed ancestry', async t => {
   const { commit, checkPublic, base } = await updatedDraft(t);
-  const previous = 'c0fe04687d8c81c7e01447a4c0779f950ff2af48';
+  const previous = '1ea245bc070f6bd913c4e105f2733f74bc1ae674';
   commit.parents = [{ sha: previous }, { sha: base }];
   assert.equal((await checkPublic()).status, 'pass');
-  commit.parents[0].sha = '0d0193e691505f886d9f668b3da6b0228194c352';
+  commit.parents[0].sha = 'c0fe04687d8c81c7e01447a4c0779f950ff2af48';
   assert.equal((await checkPublic()).status, 'hold');
   commit.parents[0].sha = 'd'.repeat(40);
   assert.equal((await checkPublic()).status, 'hold');
