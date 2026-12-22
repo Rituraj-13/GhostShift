@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { launch } from './cli.ts';
-import { projectPaths } from './local.ts';
+import { privateRuns, projectPaths } from './local.ts';
 import { startMonitoredShift, type Decision, type Monitor, type NightMode } from './maintenance.ts';
 import { preflight } from './preflight.ts';
 import { assessQuality } from './quality.ts';
@@ -93,7 +93,7 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
     }
   }
   const runId = resume ?? randomUUID();
-  const directory = join(fileURLToPath(projectPaths().root), 'runs', runId);
+  const directory = join(fileURLToPath(projectPaths().root), privateRuns, runId);
   await privateDirectory(join(directory, '..'), true);
   if (!resume) await mkdir(directory, { mode: 0o700 });
   await privateDirectory(directory, false);
@@ -111,7 +111,7 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
     record('start', { pid: process.pid, node: process.version, revision: signal.revision, gate: 'OK',
       analysisId: signal.analysisId, findings: signal.total, action: signal.action, initialOrder: priorityQueue(signal),
       maxCalls: desk.maxCalls, seconds: desk.seconds });
-    console.log(`runs/${runId}/dashboard.html`);
+    console.log(`${privateRuns}/${runId}/dashboard.html`);
     if (!resume) publishView(directory, desk);
     const d = await startMonitoredShift(runId, mode, launch, watch(desk, signal, directory, record), !!resume);
     const minutes = desk.completed / 60;
@@ -133,7 +133,7 @@ async function recordShift(mode: NightMode, signal: SonarSignal, resume?: string
     await file.sync();
     const brief = await writeBrief(directory, desk, d, job);
     publishView(directory, desk);
-    console.log(`runs/${runId}/${log} · runs/${runId}/dashboard.html · runs/${runId}/handover.html`);
+    console.log(`${privateRuns}/${runId}/${log} · ${privateRuns}/${runId}/dashboard.html · ${privateRuns}/${runId}/handover.html`);
     if (brief.proof) console.log(desk.note);
     return ok && brief.proof?.status !== 'hold' ? 0 : 1;
   } catch {

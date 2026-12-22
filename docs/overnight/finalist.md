@@ -4,7 +4,7 @@
 
 ## Check the result without a model account
 
-[Read the morning brief](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/Morning-brief.pdf) · [Browse the log](runs/night-shift-2026/night.jsonl) · [Download the full evidence](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/GhostShift-evidence.zip)
+[Read the morning brief](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/Morning-brief.pdf) · [Browse the log](../../runs/night-shift-2026/night.jsonl) · [Download the full evidence](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/GhostShift-evidence.zip)
 
 Extract the ZIP. Open `index.html` for all 360 minutes or `morning.html` for the release decision. In the extracted GhostShift-evidence folder run the following with Python 3.10+ and GNU coreutils.
 

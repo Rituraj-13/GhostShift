@@ -6,7 +6,7 @@
 
 **Which dependency updates should you actually ship?** GhostShift runs a Node.js queue, tests failure paths and gives maintainers a short list of changes with evidence. In the Night Shift run, two of five upgrades earned a review. The agents rejected the other three.
 
-**[Morning brief](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/Morning-brief.pdf) · [Interactive six-hour replay](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/GhostShift-evidence.zip) · [Raw run log](docs/overnight/runs/night-shift-2026/night.jsonl) · [Judge walkthrough](docs/overnight/finalist.md) · [Two proposed edits](https://github.com/Rituraj-13/GhostShift/pull/1/files)**
+**[Morning brief](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/Morning-brief.pdf) · [Interactive six-hour replay](https://github.com/Rituraj-13/GhostShift/releases/download/night-shift-2026/GhostShift-evidence.zip) · [Raw run log](runs/night-shift-2026/night.jsonl) · [Judge walkthrough](docs/overnight/finalist.md) · [Two proposed edits](https://github.com/Rituraj-13/GhostShift/pull/1/files)**
 
 ## Six uninterrupted hours on one worker
 
@@ -50,7 +50,7 @@ node src/cli.ts doctor
 npm run demo
 ```
 
-Open the printed `runs/<shift-id>/report.html`. The standalone queue demo runs real measurements and the Omega workflow with deterministic decisions. It makes zero model calls. It works without Tirion, credentials or downloads after installation.
+Open the printed `.ghostshift/runs/<shift-id>/report.html`. The standalone queue demo runs real measurements and the Omega workflow with deterministic decisions. It makes zero model calls. It works without Tirion, credentials or downloads after installation.
 
 The original example stays pinned to 7.0.2. Inspect the before and after copies, including their npm lockfiles, in `.ghostshift/shifts/<shift-id>/<version>/`. In a copy, `node regression.mjs` emits the counts and exits 1 for retained listeners or 0 for a clean result. Preserve the originals in the checkpoint directory for resume.
 
@@ -97,7 +97,7 @@ Vortex readiness reports that analysis is available. A completed [Vortex review]
 
 ## Inspect a repository
 
-The first command lists direct dependencies, scripts, npm workspaces and locked versions offline. The second sends the chosen public package name to npm and ranks up to two stable candidates. The third tests the baseline and the preferred release, then tries the alternate if needed. Each command prints the location of its private `review.json` in GhostShift’s `runs` folder.
+The first command lists direct dependencies, scripts, npm workspaces and locked versions offline. The second sends the chosen public package name to npm and ranks up to two stable candidates. The third tests the baseline and the preferred release, then tries the alternate if needed. Each command prints the location of its private `review.json` in GhostShift’s `.ghostshift/runs` folder.
 
 ```sh
 npm run inventory -- examples/rollout
@@ -113,7 +113,7 @@ For an exact pin, ask Observer, Investigator and Verifier to review the results 
 
 ```sh
 npm run assess -- examples/rollout --package semver --test-script test:rollout --patch --tirion
-git apply --check --directory=examples/rollout runs/review-ID/proposal.patch
+git apply --check --directory=examples/rollout .ghostshift/runs/review-ID/proposal.patch
 ```
 
 Only the selected name, versions, test identity, outcomes and handoff metadata go to the model. A verified decision exports the manifest and lockfile diff locally. The December 20 trial of the [rollout policy](examples/rollout/window.test.mjs) selected semver 7.6.3 from 7.6.1. Both passed the same stable-release and prerelease checks. This is a compatibility result on the selected tests. The three core applications require a measured improvement. A separate [watchlist](watchlist.json) brings the rollout job into the monitored schedule. It accepts up to eight ordered, explicitly trusted projects and selects the first with an eligible update. The script runs with local user permissions. Review the project, script, exact public dependency and lockfile before opting in. Changing the watchlist for a monitored run requires a newly analyzed main revision.
@@ -154,11 +154,11 @@ The preflight checks the local sign-in for six hours plus 20 minutes of preparat
 3. **Test real measurements.** Every second the same process exercises the queue. Each elapsed time and peak resident memory reading becomes a regression input for both versions of the display packages. Decisions use the measured number of failures and the same regression file for each release pair.
 4. **Adapt the review order.** Each hour the host rechecks main and its issue set. At hour two it ranks the display packages using matching findings, measured failures and confirmed past rejections. A matching rejection prompts a fresh search for counterevidence. The dashboard explains the order. Hours two and four trigger fresh decisions, and hours three and five repeat their checks independently. Hour six closes the interval for the Verifier. A diagnostic compresses each hour into ten seconds.
 5. **Review a trusted project.** At hour one the [configured job](src/watch.ts) checks the baseline and tries the preferred stable patch first. A failed regression can trigger a same-major fallback. A trial needs all three roles to agree. Hour five repeats the chosen change independently and withdraws the patch on disagreement. Compatible diagnostic evidence can inform this job. The core review history stays specific to its mode and duration.
-6. **Review the output.** Open `runs/<shift-id>/dashboard.html` during the run. It refreshes every four seconds and shows the latest timestamp. The final [report](src/desk.ts) includes outcomes, a comparison per test, resource history, SonarQube analysis identity and recovery status. Inspect `review.md` and the accepted manifest edits in `proposals.patch`. The matching npm locks stay in the private copies. The launcher closes the original log before checking the draft. Open `handover.html` for the printable one-page summary and `candidate-gate.json` for provenance and check IDs. A held draft leaves the measurements intact and returns a nonzero status. The extra job has separate `watch.json` evidence and, when verified, a local `watch.patch`. Draft #1 contains only p-map and ms.
+6. **Review the output.** Open `.ghostshift/runs/<shift-id>/dashboard.html` during the run. It refreshes every four seconds and shows the latest timestamp. The final [report](src/desk.ts) includes outcomes, a comparison per test, resource history, SonarQube analysis identity and recovery status. Inspect `review.md` and the accepted manifest edits in `proposals.patch`. The matching npm locks stay in the private copies. The launcher closes the original log before checking the draft. Open `handover.html` for the printable one-page summary and `candidate-gate.json` for provenance and check IDs. A held draft leaves the measurements intact and returns a nonzero status. The extra job has separate `watch.json` evidence and, when verified, a local `watch.patch`. Draft #1 contains only p-map and ms.
 
 For the [Night Shift attempt](docs/wiki/night-shift.md), leave the agents alone through the final decision. Rehearsals and short live diagnostics cannot satisfy the six-hour requirement. A completed run records what happened on the eight pinned core versions and the discovered releases recorded for the selected project.
 
-Look in `runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. The private run directory is ignored by Git. The reviewed [public snapshot](docs/overnight/runs/night-shift-2026/night.jsonl) is separate so a clone never creates a world-readable runtime directory.
+Look in `.ghostshift/runs/<shift-id>/` for the morning report, `night.jsonl`, `events.jsonl` and the worker’s `endurance-*.jsonl`. The condensed timeline includes the public revision, analysis ID, execution mode, stage outcomes, minute counts and final batch log digest. A successful live attempt has 360 minute records, 21,600 batches, 648,000 queue operations and a final `complete` record in `live` mode. Review the logs before sharing. Git ignores `.ghostshift/`. Only the [reviewed six-hour submission](runs/night-shift-2026/) belongs in the top-level `runs/` folder.
 
 If the service stops, keep the original evidence. Use `npm run night:resume-diagnostic -- <id>` only for an interrupted short diagnostic. A validated core response saved before the stage commit can be replayed without another request. With no saved response, further dispatch is blocked. Confirmed package trials are checked against saved evidence without rerunning the regression. Recovery starts a fresh measurement interval. The service never restarts automatically. Start a fresh attempt for a new six-hour interval. A resumed job can demonstrate recovery separately. An emergency stop with `systemctl --user stop ghostshift-night.service` ends the current attempt.
 

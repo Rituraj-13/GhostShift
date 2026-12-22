@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from '../src/cli.ts';
@@ -14,7 +14,7 @@ import { createView, publishView, syncView } from '../src/view.ts';
 test('monitored rehearsal exercises all three applications and restores completed stages without proposals', async t => {
   const root = fileURLToPath(projectPaths().root);
   const id = randomUUID();
-  const out = join(root, 'runs', id);
+  const out = join(root, '.ghostshift', 'runs', id);
   const folder = join(root, '.ghostshift/shifts', id);
   const updates: string[] = [];
   let samples = 0;
@@ -51,6 +51,8 @@ test('monitored rehearsal exercises all three applications and restores complete
   });
   assert.equal(d.status, 'verified', d.reason);
   assert.equal(d.calls, 0);
+  assert.equal((await stat(out)).mode & 0o777, 0o700);
+  await assert.rejects(stat(join(root, 'runs', id)), { code: 'ENOENT' });
   const plan = d.portfolio!.plan!;
   assert.equal(plan.samples, 20);
   assert.deepEqual(plan.queue.map(item => item.name), ['ms', 'bytes']);

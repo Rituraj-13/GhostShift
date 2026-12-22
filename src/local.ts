@@ -1,6 +1,9 @@
 import { readFile, stat } from 'node:fs/promises';
 import { versions, isRecord } from './model.ts';
 
+// The top-level runs/ directory contains reviewed public evidence only.
+export const privateRuns = '.ghostshift/runs';
+
 export function projectPaths(moduleUrl: string = import.meta.url) {
   const compiled = new URL(moduleUrl).pathname.endsWith('.js');
   return {
