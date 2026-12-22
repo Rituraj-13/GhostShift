@@ -228,7 +228,7 @@ test('only current draft, candidate tree and passing PR-specific SonarCloud evid
   assert.equal((await verify()).status, 'hold');
 });
 
-test('a single successful GhostShift Actions check must cover the verified draft head', async t => {
+test('a successful GhostShift Actions check must cover the verified draft head', async t => {
   const { verify, checkPublic, check, ci, checks, base } = await publicDraft(t, 12);
   const passed = await checkPublic();
   assert.equal(passed.ci, 100);
@@ -249,6 +249,28 @@ test('a single successful GhostShift Actions check must cover the verified draft
   checks.total_count = 2;
   assert.equal((await checkPublic()).status, 'pass');
   check.pull_requests = [];
+  assert.equal((await checkPublic()).status, 'hold');
+});
+
+test('reopened draft accepts only independent successful suites for the same PR and head', async t => {
+  const { checkPublic, checks, check, ci, base } = await publicDraft(t, 12);
+  const first = { ...ci, check_suite: { id: 501 } };
+  const next = { ...ci, id: 101, check_suite: { id: 502 } };
+  checks.total_count = 3;
+  for (const pair of [[first, next], [next, first]]) {
+    checks.check_runs = [check, ...pair];
+    const report = await checkPublic();
+    assert.equal(report.status, 'pass');
+    assert.equal(report.ci, next.id);
+  }
+  for (const patch of [{ id: next.id }, { check_suite: next.check_suite }, { check_suite: { id: 0 } },
+    { check_suite: undefined }, { head_sha: base }, { status: 'in_progress' }, { conclusion: 'failure' },
+    { conclusion: 'cancelled' }, { pull_requests: [] }, { pull_requests: [{ number: 1 }] },
+    { app: { ...ci.app, id: 999 } }]) {
+    checks.check_runs = [check, { ...first, ...patch }, next];
+    assert.equal((await checkPublic()).status, 'hold', JSON.stringify(patch));
+  }
+  checks.check_runs = [first, check, { ...check, id: 103 }];
   assert.equal((await checkPublic()).status, 'hold');
 });
 
@@ -283,12 +305,12 @@ test('compare reports the exact two-pin files on a synchronized draft without cl
   assert.equal((await verify()).status, 'hold');
 });
 
-test('run log synchronization accepts the last checked draft parent and holds superseded or reversed ancestry', async t => {
+test('draft synchronization accepts the last checked parent and holds superseded or reversed ancestry', async t => {
   const { commit, checkPublic, base } = await updatedDraft(t);
-  const previous = '1ea245bc070f6bd913c4e105f2733f74bc1ae674';
+  const previous = 'ab66b2f182a25b5eb9d8a9d283fb9957dd316f28';
   commit.parents = [{ sha: previous }, { sha: base }];
   assert.equal((await checkPublic()).status, 'pass');
-  commit.parents[0].sha = 'c0fe04687d8c81c7e01447a4c0779f950ff2af48';
+  commit.parents[0].sha = '1ea245bc070f6bd913c4e105f2733f74bc1ae674';
   assert.equal((await checkPublic()).status, 'hold');
   commit.parents[0].sha = 'd'.repeat(40);
   assert.equal((await checkPublic()).status, 'hold');

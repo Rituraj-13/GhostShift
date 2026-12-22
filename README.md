@@ -129,7 +129,7 @@ git fetch origin main
 npm run candidate -- check-public 1
 ```
 
-This read-only check verifies the draft, expected ancestry, exact two-file tree, no-reply identity, GitHub Actions tests and SonarQube Cloud verdict for the same head. The workflow uses a read-only token and installs locked dependencies without lifecycle scripts. It holds if the data is missing, the base has moved or the checks disagree. A green check on main alone cannot approve the candidate.
+This read-only check verifies the draft, expected ancestry, exact two-file tree, no-reply identity, GitHub Actions tests and SonarQube Cloud verdict for the same head. The workflow uses a read-only token and installs locked dependencies without lifecycle scripts. It holds if the data is missing, the base has moved or the checks disagree. If GitHub reruns tests after a draft reopens, every matching test must pass on that draft commit with distinct check and suite IDs. The verifier still requires a single SonarQube verdict for the draft.
 
 Maintainers can run `npm run candidate -- prepare <shift-id>` to reconstruct the proposed commit privately. The separate `open <shift-id> --publish-draft` action requires an explicit publication decision, the owner's GitHub CLI login, the same clean main analysis and the exact verified p-map and ms edits. The draft branch is single-use. The strict `check <shift-id> <pr-number>` command requires the original commit. A later shift can independently reconstruct the same files. Run `npm run candidate -- compare <shift-id> 1` to verify this separate provenance against the saved log, checkpoint, patch, current analysis, PR tree and checks. The draft may incorporate the new main as a second parent. No command merges a PR or requests a reviewer.
 
